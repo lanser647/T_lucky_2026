@@ -1,0 +1,184 @@
+{
+  "date": "2026-12-06",
+  "source_root": "/home/lsq/workplace/desk-buddy-main",
+  "files": [
+    {
+      "source": "main/services/display_service.cpp",
+      "target": "main/platform/display/display_service.cpp",
+      "source_sha256": "fd93cd8ab8f19da35d2ed2f69a63c02cc86afae18914df8b7d9127c97de110ea"
+    },
+    {
+      "source": "main/services/display_service.hpp",
+      "target": "main/platform/display/display_service.hpp",
+      "source_sha256": "c9194053d5f0fe2df7ceb20019c399a48068abbf412383e8de3d15855d05d7f6"
+    },
+    {
+      "source": "main/services/clock_service.cpp",
+      "target": "main/platform/rtc/clock_service.cpp",
+      "source_sha256": "03c4d2f5827e7a2a5b92851e839370317bb474591173b1367b028b138a16d18d"
+    },
+    {
+      "source": "main/services/power_service.cpp",
+      "target": "main/platform/power/power_service.cpp",
+      "source_sha256": "7d48f734ccdb50479d7bafd7a28cc196b2ee04715ae57e4b4962ada36432b47e"
+    },
+    {
+      "source": "components/desk_buddy_core/src/db_button_logic.cpp",
+      "target": "main/platform/button/db_button_logic.cpp",
+      "source_sha256": "42d34ee3643493eb8ecf3ca3d05765a9fd6df2d8b637fe3aa2ca4e2c27f25637"
+    },
+    {
+      "source": "components/desk_buddy_core/include/db_button_logic.hpp",
+      "target": "main/platform/button/db_button_logic.hpp",
+      "source_sha256": "07fe85796db885c43485dd05ed9132d45064a178bed2ac19368b7b22c887774e"
+    },
+    {
+      "source": "main/services/clock_service.hpp",
+      "target": "main/platform/rtc/clock_service.hpp",
+      "source_sha256": "9783d469258ce064ffba72e50316f3b24a573d1f2204cfc29ee792fb4c83347c"
+    },
+    {
+      "source": "main/services/power_service.hpp",
+      "target": "main/platform/power/power_service.hpp",
+      "source_sha256": "a23ff94ec3664caa92e020f8793fb85e9ce141837b76d83cc2f7e23f5af049d1"
+    },
+    {
+      "source": "main/services/button_service.cpp",
+      "target": "main/platform/button/button_input.cpp",
+      "source_sha256": "d02187b916708806e8f0d76cc210918cdbf46eef4db1a306b7e4a6f1c85305cd"
+    },
+    {
+      "source": "main/services/sound_service.cpp",
+      "target": "main/platform/audio/audio_output.cpp",
+      "source_sha256": "aec3e89c4940fe0a90335eb9e9c9762ce00a33dfc9cf95fb4d3b1044eaccb06f"
+    },
+    {
+      "source": "main/services/motion_service.cpp",
+      "target": "main/platform/imu/imu_input.cpp",
+      "source_sha256": "3dc0e9cdcc2387a2e02fad8afce6910cd4e1e6700436fa284718b94e04725323"
+    },
+    {
+      "source": "sdkconfig.defaults",
+      "target": "sdkconfig.defaults",
+      "source_sha256": "2b0bae585032a9c8fe620d6a57fc8ef1a7db1d59000f6f90ecebefd7121a03b5"
+    },
+    {
+      "source": "LICENSE",
+      "target": "LICENSE",
+      "source_sha256": "f6c2fe08a9dfa73da70433e6d67089a37df587e833a6b3e765466b7d5b95d02e"
+    }
+  ],
+  "components": [
+    {
+      "name": "espressif/button",
+      "version": "4.2.3",
+      "component_hash": "26345e8700d3c6435925f9a8f246d224f9c1b99f937c243fe400844eec514b4a"
+    },
+    {
+      "name": "espressif/cmake_utilities",
+      "version": "0.5.3",
+      "component_hash": "351350613ceafba240b761b4ea991e0f231ac7a9f59a9ee901f751bddc0bb18f"
+    },
+    {
+      "name": "espressif/esp_codec_dev",
+      "version": "1.5.11",
+      "component_hash": "df70f10af8d7b922add7b9d07372c9c97ab356e58d72b7a892050227c2d44348"
+    },
+    {
+      "name": "espressif/esp_io_expander",
+      "version": "1.2.1",
+      "component_hash": "7b7f91270172e46ca4597e3874f48d8412e280e8c295559f5922ec38656e3e5f"
+    },
+    {
+      "name": "espressif/esp_lcd_co5300",
+      "version": "2.2.0",
+      "component_hash": "1a5cbaa0069c3c72c238e5a1eb32ec9dd390ec1c7c46b24bf44b9037f2fe6c56"
+    },
+    {
+      "name": "espressif/esp_lcd_panel_io_additions",
+      "version": "1.0.1~1",
+      "component_hash": "1856c8b2c11aaa8a9fd67481582162bcad25f7064661a995f35c2ee8dd10ebcc"
+    },
+    {
+      "name": "espressif/esp_lcd_touch",
+      "version": "1.2.1",
+      "component_hash": "3f85a7d95af876f1a6ecca8eb90a81614890d0f03a038390804e5a77e2caf862"
+    },
+    {
+      "name": "espressif/esp_lv_decoder",
+      "version": "0.5.1",
+      "component_hash": "e516e65106a78e973d031c8125441b8a9bf2deaefd7dfb06db47eb3de20827ec"
+    },
+    {
+      "name": "espressif/esp_lv_fs",
+      "version": "1.0.1",
+      "component_hash": "66896007884b817df34c964f9a114fff538ee2674e99fee7159162498b93f94b"
+    },
+    {
+      "name": "espressif/esp_lvgl_adapter",
+      "version": "0.6.4",
+      "component_hash": "bcb316bedda9e934d32567082a969a8e8f8f406dd32d23c359a299249dc18e81"
+    },
+    {
+      "name": "espressif/esp_mmap_assets",
+      "version": "2.0.1",
+      "component_hash": "42310c362596de2a37248c2937b1754bc29cd0356b9839e2a77cf791e6bcdde1"
+    },
+    {
+      "name": "espressif/esp_new_jpeg",
+      "version": "1.0.2",
+      "component_hash": "e1e7e6991193c41ed6c9fc386702aa7821433319e7aa9c3147cd3236310cd69c"
+    },
+    {
+      "name": "espressif/freetype",
+      "version": "2.15.0",
+      "component_hash": "f31808b6826df6aa58713e7fc7bcdafaa9c28fab47d2b9e9684dac6d89e3aea3"
+    },
+    {
+      "name": "espressif/knob",
+      "version": "1.1.0",
+      "component_hash": "b56694054cd34a683ac2a6f3661963ba00b1dab741a4f3bb59ed6666cbc9f3fb"
+    },
+    {
+      "name": "espressif/libpng",
+      "version": "1.6.59~1",
+      "component_hash": "7c9bc5c7b53e3a415855192732a75661b2a8f99ffc37b2dc354484b904d0c53a"
+    },
+    {
+      "name": "espressif/qoi",
+      "version": "0.20260529.0",
+      "component_hash": "a6ba68ee51fabb676458c70b5203e4322b00eabaceecbc969bde360e41d4e304"
+    },
+    {
+      "name": "espressif/usb",
+      "version": "1.5.0",
+      "component_hash": "6c2cff118141dbbca181d0d27d71801fdddfc78f7ac03ae43f6e5a8cbd89cb99"
+    },
+    {
+      "name": "espressif/zlib",
+      "version": "1.4.0",
+      "component_hash": "93685dbbacd6fd620b2b7bcbfac628c4f1289e64f7a68fc7604e43dec517595e"
+    },
+    {
+      "name": "lvgl/lvgl",
+      "version": "9.4.0",
+      "component_hash": "17e68bfd21f0edf4c3ee838e2273da840bf3930e5dbc3bfa6c1190c3aed41f9f"
+    },
+    {
+      "name": "waveshare/esp32_s3_touch_amoled_2_16",
+      "version": "2.0.1",
+      "component_hash": "69efe422afa66e5bcd2f7bbf1c2a8eb283fe8afe1870f9816fd41f7d649a2bbd"
+    },
+    {
+      "name": "waveshare/esp_lcd_touch_cst9217",
+      "version": "2.0.0",
+      "component_hash": "f755f8e3ae61df23413256a6a447e367a4b844538229c183ff0e89dbbdc15319"
+    },
+    {
+      "name": "waveshare/qmi8658",
+      "version": "2.0.2",
+      "component_hash": "b8cfbcc4147a4fbb8a5cc95c683c587dbdbe5a633f0cf5995dad02ac79cc665a"
+    }
+  ],
+  "policy": "Third-party component directories copied byte-for-byte to components; original manifests/licenses/checksums retained. No synthetic dependencies.lock."
+}
