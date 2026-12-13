@@ -19,7 +19,7 @@ extern "C" void app_main(void) {
     return;
   }
 
-  // 3. 依次调用硬件、文件系统、音频和系统的预留入口
+  // 3. 依次调用硬件、文件系统和音频预留入口，再启动系统监控
   t_lucky::hardware_init();
   t_lucky::file_system_init();
   t_lucky::audio_init();

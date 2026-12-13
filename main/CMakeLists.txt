@@ -7,6 +7,7 @@ idf_component_register(
     "modules/file_system/file_system.cpp"
     "modules/audio/audio.cpp"
     "modules/system/system.cpp"
+    "modules/system_monitor/system_monitor.cpp"
     "ui/ui.cpp"
     "platform/audio/audio_output.cpp"
     "platform/button/button_input.cpp"
