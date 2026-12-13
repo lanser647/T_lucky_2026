@@ -24,10 +24,13 @@ uint8_t decToBcd(uint8_t dec)
 
 int computeWeekday(int y, int m, int d)
 {
+    // 1. 将一、二月按上一年计算，处理闰年偏移
     static constexpr int t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
     if (m < 3) {
         y -= 1;
     }
+
+    // 2. 结合月份偏移计算星期，周日为 0
     return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
 }
 
@@ -41,6 +44,7 @@ ClockService &ClockService::instance()
 
 bool ClockService::init(i2c_master_bus_handle_t i2c_bus)
 {
+    // 1. 检查 RTC 初始化状态和共享 I²C 总线
     if (_rtc_dev) return true;
 
     if (i2c_bus == nullptr) {
@@ -48,6 +52,7 @@ bool ClockService::init(i2c_master_bus_handle_t i2c_bus)
         return false;
     }
 
+    // 2. 以 400 kHz 将 PCF85063A 接入总线
     i2c_device_config_t dev_cfg = {};
     dev_cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
     dev_cfg.device_address = kPcf85063Addr;
@@ -58,6 +63,7 @@ bool ClockService::init(i2c_master_bus_handle_t i2c_bus)
         return false;
     }
 
+    // 3. 试读日历寄存器，通信失败时移除设备
     DateTime dt{};
     if (readRtc(dt)) return true;
     i2c_master_bus_rm_device(_rtc_dev);
@@ -67,6 +73,7 @@ bool ClockService::init(i2c_master_bus_handle_t i2c_bus)
 
 bool ClockService::readRtc(DateTime &out)
 {
+    // 1. 检查 RTC 句柄，从秒寄存器起连续读取 7 字节
     if (!_rtc_dev) {
         return false;
     }
@@ -77,6 +84,7 @@ bool ClockService::readRtc(DateTime &out)
         return false;
     }
 
+    // 2. 提取停振标志，将 BCD 日期和时间转为十进制
     const bool os_stopped = (raw[0] & 0x80) != 0;
     out.second = bcdToDec(raw[0] & 0x7F);
     out.minute = bcdToDec(raw[1] & 0x7F);
@@ -86,6 +94,7 @@ bool ClockService::readRtc(DateTime &out)
     out.month = bcdToDec(raw[5] & 0x1F);
     out.year = 2000 + bcdToDec(raw[6]);
 
+    // 3. 根据停振标志和日期时间范围判断读数是否有效
     out.valid = !os_stopped &&
                 out.year >= 2024 && out.year <= 2099 &&
                 out.month >= 1 && out.month <= 12 &&
@@ -94,6 +103,7 @@ bool ClockService::readRtc(DateTime &out)
                 out.minute >= 0 && out.minute <= 59 &&
                 out.second >= 0 && out.second <= 59;
 
+    // 4. 读数有效时按日期重新计算星期
     if (out.valid) {
         out.weekday = computeWeekday(out.year, out.month, out.day);
     }
@@ -102,6 +112,7 @@ bool ClockService::readRtc(DateTime &out)
 
 bool ClockService::writeRtc(const DateTime &dt)
 {
+    // 1. 检查 RTC 句柄和日期时间范围
     if (!_rtc_dev) {
         return false;
     }
@@ -109,6 +120,8 @@ bool ClockService::writeRtc(const DateTime &dt)
         dt.day < 1 || dt.day > daysInMonth(dt.year, dt.month) ||
         dt.hour < 0 || dt.hour > 23 || dt.minute < 0 || dt.minute > 59 ||
         dt.second < 0 || dt.second > 59) return false;
+
+    // 2. 按寄存器顺序编码日期时间，并根据日期计算星期
     uint8_t buf[8] = {};
     buf[0] = kRegSeconds;
     buf[1] = decToBcd(static_cast<uint8_t>(dt.second)) & 0x7F;
@@ -119,16 +132,20 @@ bool ClockService::writeRtc(const DateTime &dt)
     buf[6] = decToBcd(static_cast<uint8_t>(dt.month));
     buf[7] = decToBcd(static_cast<uint8_t>(dt.year >= 2000 ? dt.year - 2000 : 26));
 
+    // 3. 从秒寄存器开始一次写入日历数据
     esp_err_t err = i2c_master_transmit(_rtc_dev, buf, sizeof(buf), kI2cTimeoutMs);
     return err == ESP_OK;
 }
 
 int ClockService::daysInMonth(int year, int month)
 {
+    // 1. 检查月份范围，非法月份沿用默认值 31 天
     static constexpr int kDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
     if (month < 1 || month > 12) {
         return 31;
     }
+
+    // 2. 二月按闰年规则计算，其他月份查表返回
     if (month == 2) {
         const bool leap = ((year % 4 == 0) && (year % 100 != 0)) || (year % 400 == 0);
         return leap ? 29 : 28;

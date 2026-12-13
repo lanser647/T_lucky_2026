@@ -11,11 +11,13 @@ constexpr uint64_t kLongPressMs = 1500;
 
 ButtonPress ButtonLogic::update(bool pressed, uint64_t now_ms)
 {
+    // 1. 记录原始电平变化的时间
     if (pressed != _raw_pressed) {
         _raw_pressed = pressed;
         _raw_changed_ms = now_ms;
     }
 
+    // 2. 消抖后确认按下，从原始变化时刻开始计时
     const bool stable_transition = _raw_pressed != _stable_pressed && now_ms - _raw_changed_ms >= kDebounceMs;
     if (stable_transition && _raw_pressed) {
         _stable_pressed = true;
@@ -26,12 +28,15 @@ ButtonPress ButtonLogic::update(bool pressed, uint64_t now_ms)
         return ButtonPress::NONE;
     }
 
+    // 3. 计算按住时长，每次按下最多上报一次长按
     const uint64_t held_until_ms = _raw_pressed ? now_ms : _raw_changed_ms;
     ButtonPress event = ButtonPress::NONE;
     if (!_long_reported && held_until_ms - _pressed_at_ms >= kLongPressMs) {
         _long_reported = true;
         event = ButtonPress::LONG;
     }
+
+    // 4. 确认松开后复位按下状态，未报过长按才返回短按
     if (stable_transition && !_raw_pressed) {
         _stable_pressed = false;
         if (!_long_reported) {

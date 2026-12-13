@@ -54,12 +54,14 @@ bool PowerService::regWrite(uint8_t reg, uint8_t val)
 
 bool PowerService::init(i2c_master_bus_handle_t i2c_bus)
 {
+    // 1. 检查 PMU 初始化状态和共享 I²C 总线
     if (_pmu_dev) return _battery.pmu_present;
     if (i2c_bus == nullptr) {
         ESP_LOGW(TAG, "I2C bus NULL, AXP2101 battery monitoring disabled");
         return false;
     }
 
+    // 2. 以 400 kHz 将 AXP2101 接入总线
     i2c_device_config_t cfg = {};
     cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
     cfg.device_address = kAxp2101Addr;
@@ -70,6 +72,7 @@ bool PowerService::init(i2c_master_bus_handle_t i2c_bus)
         return false;
     }
 
+    // 3. 读取芯片 ID，设备响应后配置电压采样
     uint8_t chip_id = 0;
     if (regRead(kRegChipId, &chip_id, 1)) {
         _battery.pmu_present = true;
@@ -79,6 +82,8 @@ bool PowerService::init(i2c_master_bus_handle_t i2c_bus)
             adc &= static_cast<uint8_t>(~kAdcTemperatureSenseEnable);
             regWrite(kRegAdcCtrl, adc);
         }
+
+        // 4. 首次刷新电池状态，尝试启用电源键
         pollPmu();
         _power_key_ready = configurePowerKey();
         if (!_power_key_ready) {
@@ -89,6 +94,7 @@ bool PowerService::init(i2c_master_bus_handle_t i2c_bus)
         return true;
     }
 
+    // 5. 芯片未响应时移除设备并清空句柄
     i2c_master_bus_rm_device(_pmu_dev);
     _pmu_dev = nullptr;
     ESP_LOGW(TAG, "AXP2101 did not respond at 0x34");
@@ -97,11 +103,14 @@ bool PowerService::init(i2c_master_bus_handle_t i2c_bus)
 
 bool PowerService::configurePowerKey()
 {
+    // 1. 读取现有按键时序和中断使能位
     uint8_t timing = 0;
     uint8_t enable = 0;
     if (!regRead(kRegPkeyTiming, &timing, 1) || !regRead(kRegIrqEnable1, &enable, 1)) {
         return false;
     }
+
+    // 2. 设置长按和关机时长，清除旧事件后启用短按与长按中断
     const uint8_t new_timing = (timing & ~kPkeyTimingMask) | kPkeyLong1500msOff6s;
     return (timing == new_timing || regWrite(kRegPkeyTiming, new_timing)) &&
            regWrite(kRegIrqStatus1, kPkeyIrqs) && regWrite(kRegIrqEnable1, enable | kPkeyIrqs);
@@ -109,15 +118,20 @@ bool PowerService::configurePowerKey()
 
 ButtonPress PowerService::pollPowerKey()
 {
+    // 1. 读取电源键中断状态
     uint8_t status = 0;
     if (!_power_key_ready || !regRead(kRegIrqStatus1, &status, 1)) {
         return ButtonPress::NONE;
     }
+
+    // 2. 筛出并清除本次按键事件
     const uint8_t pending = status & kPkeyIrqs;
     // AXP2101 REG 0x49 clears only the status bits written as 1.
     if (!pending || !regWrite(kRegIrqStatus1, pending)) {
         return ButtonPress::NONE;
     }
+
+    // 3. 同时检测到两种事件时优先返回长按
     return pending & kPkeyLong ? ButtonPress::LONG : ButtonPress::SHORT;
 }
 
@@ -135,6 +149,7 @@ void PowerService::reboot()
 
 void PowerService::pollPmu()
 {
+    // 1. 确认 PMU 在线并读取两个状态寄存器
     if (!_battery.pmu_present) {
         return;
     }
@@ -143,6 +158,7 @@ void PowerService::pollPmu()
         return;
     }
 
+    // 2. 解析并缓存外部供电、电池连接和充电状态
     const bool vbus_good = (st[0] & (1u << 5)) != 0;
     const bool bat_conn = (st[0] & (1u << 3)) != 0;
     const bool chg = ((st[1] >> 5) == 0x01);
@@ -152,6 +168,7 @@ void PowerService::pollPmu()
     _battery.vbus_in = vbus_in;
     _battery.charging = chg;
 
+    // 3. 有电池时读取电量和电压，无电池时填入占位值
     if (bat_conn) {
         uint8_t pct = 0;
         if (regRead(kRegBatPercent, &pct, 1)) {

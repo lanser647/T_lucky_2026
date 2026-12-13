@@ -9,6 +9,7 @@ enum class ButtonId { Boot, Key };
 class ButtonInput {
 public:
   bool init();
+  // 调用方按周期传入单调递增的毫秒时间，两个按键分别计时。
   ButtonPress sample(ButtonId id, uint64_t now_ms);
 private:
   ButtonLogic boot_, key_;

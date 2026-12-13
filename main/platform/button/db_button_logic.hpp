@@ -12,6 +12,7 @@ enum class ButtonPress : uint8_t {
     LONG,
 };
 
+// 每个实例跟踪一个按键，区分原始电平变化和消抖后的稳定状态。
 class ButtonLogic {
 public:
     ButtonPress update(bool pressed, uint64_t now_ms);

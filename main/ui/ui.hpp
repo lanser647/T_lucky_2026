@@ -1,0 +1,10 @@
+#pragma once
+
+#include "esp_err.h"
+
+namespace t_lucky {
+
+// 在 display_init() 成功后调用一次，内部管理 LVGL 锁。
+esp_err_t ui_init();
+
+}

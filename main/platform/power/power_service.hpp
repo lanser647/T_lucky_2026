@@ -6,6 +6,7 @@
 #include "driver/i2c_master.h"
 #include "platform/button/db_button_logic.hpp"
 namespace t_lucky {
+// 最近一次轮询的电池状态，使用电量前需检查电池是否连接。
 struct BatteryStatus {
   bool pmu_present = false, battery_connected = false, vbus_in = false, charging = false;
   int percent = 100;
@@ -17,7 +18,9 @@ public:
   static PowerService &instance();
   bool init(i2c_master_bus_handle_t bus);
   void pollPmu();
+  // 读取并清除 PMU 锁存的电源键事件。
   ButtonPress pollPowerKey();
+  // 向 PMU 提交关机请求。
   bool powerOff();
   [[noreturn]] void reboot();
   BatteryStatus getBatteryStatus() const { return _battery; }

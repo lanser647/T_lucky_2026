@@ -23,6 +23,7 @@ namespace t_lucky {
 namespace {
 
 constexpr const char *TAG = "TL:Display";
+// 按 30 行像素计算内部 DMA 缓冲区大小。
 constexpr int kDrawLines = 30;
 constexpr size_t kPixelBytes = BSP_LCD_BITS_PER_PIXEL / 8;
 constexpr size_t kDmaBytes = BSP_LCD_H_RES * kDrawLines * kPixelBytes;
@@ -34,6 +35,7 @@ constexpr size_t kDmaAlignment = 64;
 constexpr int kPanelClockHz = 40 * 1000 * 1000;
 lv_draw_buf_t psram_buffer{};
 
+// 绘制回调和传输完成中断共用的面板、缓冲区和计数器。
 struct TransferState {
     esp_lcd_panel_io_handle_t io = nullptr;
     esp_lcd_panel_handle_t panel = nullptr;
@@ -42,6 +44,7 @@ struct TransferState {
     void *staging[2]{};
     void *animation_buffer = nullptr;
     lv_area_t animation_area{0, 0, -1, -1};
+    // 本次刷新尚未完成的分片数，最后一片完成后才通知 LVGL。
     std::atomic<int> pending_transfers{0};
 };
 
@@ -77,6 +80,7 @@ const co5300_lcd_init_cmd_t kPanelInitCommands[] = {
 
 esp_err_t createPanel(esp_lcd_panel_handle_t &panel, esp_lcd_panel_io_handle_t &io)
 {
+    // 1. 配置四线 QSPI 总线并启用 DMA
     spi_bus_config_t bus{};
     bus.data0_io_num = BSP_LCD_DATA0;
     bus.data1_io_num = BSP_LCD_DATA1;
@@ -90,6 +94,7 @@ esp_err_t createPanel(esp_lcd_panel_handle_t &panel, esp_lcd_panel_io_handle_t &
     bus.max_transfer_sz = kAnimationDmaBytes;
     ESP_RETURN_ON_ERROR(spi_bus_initialize(BSP_LCD_SPI_NUM, &bus, SPI_DMA_CH_AUTO), TAG, "QSPI bus");
 
+    // 2. 创建面板通信接口，设置时钟和命令格式
     esp_lcd_panel_io_spi_config_t io_config{};
     io_config.cs_gpio_num = BSP_LCD_CS;
     io_config.dc_gpio_num = GPIO_NUM_NC;
@@ -101,6 +106,7 @@ esp_err_t createPanel(esp_lcd_panel_handle_t &panel, esp_lcd_panel_io_handle_t &
     ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_spi(static_cast<esp_lcd_spi_bus_handle_t>(BSP_LCD_SPI_NUM),
                                                  &io_config, &io), TAG, "panel IO");
 
+    // 3. 加载 CO5300 初始化指令表并创建面板
     co5300_vendor_config_t vendor{};
     vendor.init_cmds = kPanelInitCommands;
     vendor.init_cmds_size = std::size(kPanelInitCommands);
@@ -111,6 +117,8 @@ esp_err_t createPanel(esp_lcd_panel_handle_t &panel, esp_lcd_panel_io_handle_t &
     panel_config.bits_per_pixel = BSP_LCD_BITS_PER_PIXEL;
     panel_config.vendor_config = &vendor;
     ESP_RETURN_ON_ERROR(esp_lcd_new_panel_co5300(io, &panel_config, &panel), TAG, "CO5300 panel");
+
+    // 4. 复位面板并执行初始化指令
     ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(panel), TAG, "panel reset");
     return esp_lcd_panel_init(panel);
 }
@@ -123,11 +131,13 @@ esp_err_t waitForQueuedPanelTransfers(esp_lcd_panel_io_handle_t io)
 
 bool installPsramBuffer(lv_display_t *display)
 {
+    // 1. 在 PSRAM 中申请整帧像素空间
     auto *memory = heap_caps_aligned_alloc(kDmaAlignment, kFrameBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!memory) {
         return false;
     }
 
+    // 2. 初始化 RGB565 绘图缓冲区，失败时释放内存
     if (lv_draw_buf_init(&psram_buffer, BSP_LCD_H_RES, BSP_LCD_V_RES, LV_COLOR_FORMAT_RGB565,
                          LV_STRIDE_AUTO, memory, kFrameBytes) != LV_RESULT_OK) {
         heap_caps_free(memory);
@@ -135,10 +145,12 @@ bool installPsramBuffer(lv_display_t *display)
         return false;
     }
 
+    // 3. 将 LVGL 绘图缓冲区切换到 PSRAM
     lv_display_set_draw_buffers(display, &psram_buffer, nullptr);
     return true;
 }
 
+// 每片像素传输完成时进入中断，仅最后一片触发刷新完成通知。
 bool IRAM_ATTR onColorTransferDone(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t *, void *context)
 {
     auto &state = *static_cast<TransferState *>(context);
@@ -151,6 +163,7 @@ esp_err_t writePanelRegion(esp_lcd_panel_handle_t panel, int x1, int y1, int x2,
     return esp_lcd_panel_draw_bitmap(panel, x1, y1, x2, y2, pixels);
 }
 
+// 将源图像从右向左的各列依次转成面板的行。
 void copyRotatedPanelRows(uint16_t *target, const uint16_t *source, int source_width,
                           int panel_width, int panel_rows)
 {
@@ -163,14 +176,17 @@ void copyRotatedPanelRows(uint16_t *target, const uint16_t *source, int source_w
     }
 }
 
+// LVGL 提交刷新区域时调用，实际传输完成由 onColorTransferDone 通知。
 esp_err_t drawStagedRegion(lv_display_t *, esp_lcd_panel_handle_t panel, int x1, int y1, int x2, int y2,
                           const void *pixels, void *context)
 {
+    // 1. 检查刷新范围和双像素对齐
     if (x1 < 0 || y1 < 0 || x2 > BSP_LCD_H_RES || y2 > BSP_LCD_V_RES ||
         x2 <= x1 || y2 <= y1 || ((x1 | y1 | x2 | y2) & 1) != 0) {
         return ESP_ERR_INVALID_ARG;
     }
 
+    // 2. 计算旋转后的行宽，判断能否使用动画专用缓冲区
     auto &state = *static_cast<TransferState *>(context);
     const auto *source = static_cast<const uint16_t *>(pixels);
     const int source_width = x2 - x1;
@@ -179,11 +195,14 @@ esp_err_t drawStagedRegion(lv_display_t *, esp_lcd_panel_handle_t panel, int x1,
     const auto &region = state.animation_area;
     const bool use_animation_buffer = use_psram && state.animation_buffer &&
         x1 >= region.x1 && x2 - 1 <= region.x2 && y1 >= region.y1 && y2 - 1 <= region.y2;
+
+    // 3. 计算分片大小并预置待完成的传输数
     const int rows_per_slice = (!use_psram || use_animation_buffer) ? source_width :
         static_cast<int>(kDmaBytes / (panel_width * kPixelBytes)) & ~1;
     const int slices = (source_width + rows_per_slice - 1) / rows_per_slice;
     state.pending_transfers.store(slices, std::memory_order_release);
 
+    // 4. 从右向左旋转并提交各分片，失败时等待在途传输结束
     for (int slice = 0, right = x2; right > x1; ++slice) {
         const int left = std::max(right - rows_per_slice, x1);
         auto *staging = use_animation_buffer ? state.animation_buffer : state.staging[use_psram ? slice & 1 : 1];
@@ -207,6 +226,7 @@ esp_err_t drawStagedRegion(lv_display_t *, esp_lcd_panel_handle_t panel, int x1,
 namespace {
 esp_err_t writeDisplayBrightness(uint8_t percent)
 {
+    // 将亮度百分比映射到面板寄存器 0x51 的 0～255 级。
     constexpr int kQspiWriteBrightness = 0x02 << 24 | 0x51 << 8;
     const uint8_t level = std::min<uint8_t>(percent, 100) * 255 / 100;
     return transfer.io ? esp_lcd_panel_io_tx_param(transfer.io, kQspiWriteBrightness, &level, 1)
@@ -223,11 +243,16 @@ void setDisplayBrightness(uint8_t percent)
 
 esp_err_t setDisplayPower(bool on)
 {
+    // 1. 检查面板和通信句柄
     ESP_RETURN_ON_FALSE(transfer.panel && transfer.io, ESP_ERR_INVALID_STATE, TAG, "missing panel");
+
+    // 2. 开屏时先退出休眠，再开启显示
     if (on) {
         ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_sleep(transfer.panel, false), TAG, "CO5300 Sleep Out");
         return esp_lcd_panel_disp_on_off(transfer.panel, true);
     }
+
+    // 3. 关屏时等待传输结束，亮度归零后关闭显示并休眠
     ESP_RETURN_ON_ERROR(waitForQueuedPanelTransfers(transfer.io), TAG, "pending pixel transfers");
     ESP_RETURN_ON_ERROR(writeDisplayBrightness(0), TAG, "CO5300 brightness");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(transfer.panel, false), TAG, "CO5300 display off");
@@ -236,6 +261,7 @@ esp_err_t setDisplayPower(bool on)
 
 void setDisplayAnimationRegion(const lv_area_t *area)
 {
+    // 1. 停用旧区域，等待传输结束后释放缓冲区
     if (transfer.animation_buffer) {
         transfer.animation_area = {0, 0, -1, -1};
         const auto result = waitForQueuedPanelTransfers(transfer.io);
@@ -246,10 +272,13 @@ void setDisplayAnimationRegion(const lv_area_t *area)
         heap_caps_free(transfer.animation_buffer);
         transfer.animation_buffer = nullptr;
     }
+
+    // 2. 仅为使用 PSRAM 绘图的新区域分配缓冲区
     if (!area || !transfer.display || !esp_ptr_external_ram(lv_display_get_buf_active(transfer.display)->data)) {
         return;
     }
 
+    // 3. 对齐区域边界，检查所需字节数
     lv_area_t region = *area;
     alignPanelArea(&region, nullptr);
     const auto bytes = static_cast<size_t>(lv_area_get_size(&region)) * kPixelBytes;
@@ -257,6 +286,7 @@ void setDisplayAnimationRegion(const lv_area_t *area)
         return;
     }
 
+    // 4. 申请内部 DMA 缓冲区，成功后记录新区域
     transfer.animation_buffer = heap_caps_aligned_alloc(kDmaAlignment, bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     if (!transfer.animation_buffer) {
         ESP_LOGW(TAG, "Unable to reserve %zu bytes for contiguous animation transfers", bytes);
@@ -267,12 +297,14 @@ void setDisplayAnimationRegion(const lv_area_t *area)
 
 lv_display_t *startDisplay(lv_indev_t *&touch_input)
 {
+    // 1. 初始化 LVGL 适配器，设置任务栈为 12 KiB
     esp_lv_adapter_config_t adapter = ESP_LV_ADAPTER_DEFAULT_CONFIG();
     adapter.task_stack_size = 12 * 1024;
     if (esp_lv_adapter_init(&adapter) != ESP_OK) {
         return nullptr;
     }
 
+    // 2. 创建面板，关闭适配器默认的显示回调注册
     esp_lcd_panel_handle_t panel = nullptr;
     esp_lcd_panel_io_handle_t io = nullptr;
     if (createPanel(panel, io) != ESP_OK) {
@@ -282,6 +314,7 @@ lv_display_t *startDisplay(lv_indev_t *&touch_input)
         return nullptr;
     }
 
+    // 3. 注册显示设备，检查内部 DMA 缓冲区并设置区域对齐规则
     esp_lv_adapter_display_config_t profile = ESP_LV_ADAPTER_DISPLAY_SPI_WITHOUT_PSRAM_DEFAULT_CONFIG(
         panel, io, BSP_LCD_H_RES, BSP_LCD_V_RES, ESP_LV_ADAPTER_ROTATE_0);
     profile.profile.buffer_height = kDrawLines;
@@ -296,6 +329,7 @@ lv_display_t *startDisplay(lv_indev_t *&touch_input)
         return nullptr;
     }
 
+    // 4. 保存传输状态，注册分片绘制和传输完成回调
     transfer.io = io;
     transfer.panel = panel;
     transfer.display = display;
@@ -307,14 +341,17 @@ lv_display_t *startDisplay(lv_indev_t *&touch_input)
         return nullptr;
     }
 
+    // 5. 准备 DMA 中转区，尝试启用 PSRAM 整帧绘图
     transfer.staging[0] = buffer->data;
     transfer.staging[1] = heap_caps_aligned_alloc(kDmaAlignment, kDmaBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     const bool use_psram = transfer.staging[1] && installPsramBuffer(display);
+    // 第二块内存申请失败时，将原缓冲区拆分为绘图区和中转区。
     if (!transfer.staging[1]) {
         buffer->data_size = kFallbackDrawBytes;
         transfer.staging[1] = buffer->data + kFallbackDrawBytes;
     }
 
+    // 6. 交换触摸坐标轴并镜像 Y 轴，创建触摸设备
     bsp_display_cfg_t touch_config{};
     touch_config.touch_flags.swap_xy = true;
     touch_config.touch_flags.mirror_y = true;
@@ -322,11 +359,15 @@ lv_display_t *startDisplay(lv_indev_t *&touch_input)
     if (bsp_touch_new(&touch_config, &touch) != ESP_OK) {
         return nullptr;
     }
+
+    // 7. 绑定触摸输入并启动 LVGL 任务
     const esp_lv_adapter_touch_config_t input = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(display, touch);
     touch_input = esp_lv_adapter_register_touch(&input);
     if (!touch_input || esp_lv_adapter_start() != ESP_OK) {
         return nullptr;
     }
+
+    // 8. 记录实际缓冲方案并返回显示句柄
     if (use_psram) {
         ESP_LOGI(TAG, "AMOLED ready at %d MHz QSPI with a %zu-byte PSRAM draw buffer and two SRAM staging buffers (%d lines)",
                  kPanelClockHz / 1000000, kFrameBytes, kDrawLines);

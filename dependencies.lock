@@ -1,0 +1,150 @@
+dependencies:
+  espressif/button:
+    dependencies: []
+    source:
+      path: components/espressif__button
+      type: local
+    version: 4.2.3
+  espressif/cmake_utilities:
+    dependencies: []
+    source:
+      path: components/espressif__cmake_utilities
+      type: local
+    version: 0.5.3
+  espressif/esp_codec_dev:
+    dependencies: []
+    source:
+      path: components/espressif__esp_codec_dev
+      type: local
+    version: 1.5.11
+  espressif/esp_io_expander:
+    dependencies: []
+    source:
+      path: components/espressif__esp_io_expander
+      type: local
+    version: 1.2.1
+  espressif/esp_lcd_co5300:
+    dependencies: []
+    source:
+      path: components/espressif__esp_lcd_co5300
+      type: local
+    version: 2.2.0
+  espressif/esp_lcd_panel_io_additions:
+    dependencies: []
+    source:
+      path: components/espressif__esp_lcd_panel_io_additions
+      type: local
+    version: 1.0.1~1
+  espressif/esp_lcd_touch:
+    dependencies: []
+    source:
+      path: components/espressif__esp_lcd_touch
+      type: local
+    version: 1.2.1
+  espressif/esp_lv_decoder:
+    dependencies: []
+    source:
+      path: components/espressif__esp_lv_decoder
+      type: local
+    version: 0.5.1
+  espressif/esp_lv_fs:
+    dependencies: []
+    source:
+      path: components/espressif__esp_lv_fs
+      type: local
+    version: 1.0.1
+  espressif/esp_lvgl_adapter:
+    dependencies: []
+    source:
+      path: components/espressif__esp_lvgl_adapter
+      type: local
+    version: 0.6.4
+  espressif/esp_mmap_assets:
+    dependencies: []
+    source:
+      path: components/espressif__esp_mmap_assets
+      type: local
+    version: 2.0.1
+  espressif/esp_new_jpeg:
+    dependencies: []
+    source:
+      path: components/espressif__esp_new_jpeg
+      type: local
+    version: 1.0.2
+  espressif/freetype:
+    dependencies: []
+    source:
+      path: components/espressif__freetype
+      type: local
+    version: 2.15.0
+  espressif/knob:
+    dependencies: []
+    source:
+      path: components/espressif__knob
+      type: local
+    version: 1.1.0
+  espressif/libpng:
+    dependencies: []
+    source:
+      path: components/espressif__libpng
+      type: local
+    version: 1.6.59~1
+  espressif/qoi:
+    dependencies: []
+    source:
+      path: components/espressif__qoi
+      type: local
+    version: 0.20260529.0
+  espressif/usb:
+    dependencies: []
+    source:
+      path: components/espressif__usb
+      type: local
+    version: 1.5.0
+  espressif/zlib:
+    dependencies: []
+    source:
+      path: components/espressif__zlib
+      type: local
+    version: 1.4.0
+  idf:
+    source:
+      type: idf
+    version: 6.1.0
+  lvgl/lvgl:
+    dependencies: []
+    source:
+      path: components/lvgl__lvgl
+      type: local
+    version: 9.4.0
+  waveshare/esp_lcd_touch_cst9217:
+    dependencies: []
+    source:
+      path: components/waveshare__esp_lcd_touch_cst9217
+      type: local
+    version: 2.0.0
+direct_dependencies:
+- espressif/button
+- espressif/cmake_utilities
+- espressif/esp_codec_dev
+- espressif/esp_io_expander
+- espressif/esp_lcd_co5300
+- espressif/esp_lcd_panel_io_additions
+- espressif/esp_lcd_touch
+- espressif/esp_lv_decoder
+- espressif/esp_lv_fs
+- espressif/esp_lvgl_adapter
+- espressif/esp_mmap_assets
+- espressif/esp_new_jpeg
+- espressif/freetype
+- espressif/knob
+- espressif/libpng
+- espressif/qoi
+- espressif/usb
+- espressif/zlib
+- idf
+- lvgl/lvgl
+- waveshare/esp_lcd_touch_cst9217
+manifest_hash: f8086c68ab5731d1d4b6f656aa0dfafb6487e0b2641b31cdf65b7a830fe6b542
+target: esp32s3
+version: 3.0.0

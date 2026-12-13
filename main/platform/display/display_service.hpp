@@ -7,10 +7,12 @@
 
 namespace t_lucky {
 
+// 启动面板、触摸和 LVGL 任务，成功时返回显示句柄并写出触摸句柄。
 lv_display_t *startDisplay(lv_indev_t *&touch_input);
 
 /** Send the brightness command after any queued panel pixel transfers finish. */
 void setDisplayBrightness(uint8_t percent);
+// 开屏时先唤醒面板，关屏时先等待像素传输结束。
 esp_err_t setDisplayPower(bool on);
 
 /** Reserve a contiguous DMA buffer for local animation updates. Pass nullptr to release it. */
