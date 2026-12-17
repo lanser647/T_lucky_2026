@@ -1,8 +1,15 @@
 #include "ui/ui.hpp"
 
+#include "apps/alarm/alarm_app.hpp"
+#include "apps/game_2048/game_2048_app.hpp"
+#include "apps/pomodoro/pomodoro_app.hpp"
+#include "apps/settings/settings_app.hpp"
+#include "apps/timer/timer_app.hpp"
+#include "apps/wooden_fish/wooden_fish_app.hpp"
 #include "esp_lv_adapter.h"
 #include "modules/display/display.hpp"
 #include "platform/display/display_service.hpp"
+#include "ui/assets/fonts/ui_fonts.h"
 
 namespace t_lucky {
 namespace {
@@ -11,8 +18,25 @@ constexpr uint8_t tStartupBrightnessPercent = 30;
 constexpr uint32_t tBackgroundColor = 0xF8EFED;
 constexpr uint32_t tClockCardColor = 0xFFFBFA;
 constexpr uint32_t tButtonColor = 0xECD8D8;
+constexpr uint32_t tButtonPressedColor = 0xDFC0C5;
 constexpr uint32_t tAccentColor = 0x98636F;
 constexpr uint32_t tTextColor = 0x48363C;
+constexpr int32_t tTapTolerancePx = 16;
+
+struct FeatureItem {
+  const char *const label;
+  void (*const open)();
+};
+
+// LVGL 的 user_data 借用表项地址，表和字符串都要在建页函数返回后继续有效。
+FeatureItem features[] = {
+  {"番茄钟", PomodoroApp::open},
+  {"闹钟", AlarmApp::open},
+  {"计时器", TimerApp::open},
+  {"2048", Game2048App::open},
+  {"木鱼", WoodenFishApp::open},
+  {"设置", SettingsApp::open},
+};
 
 // 页 0 为时钟，页 1 为功能入口，切页时复用这两个页面。
 lv_obj_t *pages[2]{};
@@ -35,9 +59,9 @@ void onPageGesture(lv_event_t *event) {
     next = pages[0];
   }
 
-  // 3. 切换页面，并忽略松手前的后续按压
+  // 3. 手势即使不切页也要取消点击，松手时由 LVGL 发送 PRESS_LOST
+  lv_indev_wait_release(touch);
   if (next) {
-    lv_indev_wait_release(touch);
     lv_screen_load(next);
   }
 }
@@ -74,6 +98,8 @@ lv_obj_t *createPage(lv_indev_t *touch) {
 
   // 2. 设置背景并绑定手势回调，失败时删除页面
   styleSurface(page, tBackgroundColor, 0);
+  // 从网格空隙起滑时锁定页面，跨过按钮也不重置手势轨迹。
+  lv_obj_add_flag(page, LV_OBJ_FLAG_PRESS_LOCK);
   if (!lv_obj_add_event_cb(page, onPageGesture, LV_EVENT_GESTURE, touch)) {
     lv_obj_delete(page);
     return nullptr;
@@ -100,8 +126,8 @@ lv_obj_t *createClockPage(lv_indev_t *touch) {
   lv_obj_center(card);
 
   // 3. 创建时间、日期和电量占位文字
-  auto *time = createLabel(card, "--:--", &lv_font_montserrat_36, tTextColor);
-  auto *date = createLabel(card, "-- / --", &lv_font_montserrat_18, tAccentColor);
+  auto *time = createLabel(card, "--:--", &clock_digits_48, tTextColor);
+  auto *date = createLabel(card, "--月--日 · 周--", &ui_zh_20, tAccentColor);
   auto *battery = createLabel(page, "--%", &lv_font_montserrat_18, tAccentColor);
   if (!time || !date || !battery) {
     lv_obj_delete(page);
@@ -109,22 +135,80 @@ lv_obj_t *createClockPage(lv_indev_t *touch) {
   }
 
   // 4. 将时间和日期放在卡片内，电量放在屏幕右上角
-  lv_obj_align(time, LV_ALIGN_CENTER, 0, -21);
-  lv_obj_align(date, LV_ALIGN_CENTER, 0, 29);
-  lv_obj_align(battery, LV_ALIGN_TOP_RIGHT, -44, 40);
+  lv_obj_align(time, LV_ALIGN_CENTER, 0, -16);
+  lv_obj_align(date, LV_ALIGN_CENTER, 0, 25);
+  lv_obj_align(battery, LV_ALIGN_TOP_RIGHT, -56, 32);
   return page;
 }
 
+void onFeatureEvent(lv_event_t *event) {
+  // 1. 单触摸设备一次只有一个按压目标，每次按下重新记录起点
+  static lv_point_t start{};
+  static bool cancelled = false;
+  auto *touch = lv_event_get_indev(event);
+  if (!touch) {
+    return;
+  }
+  lv_point_t point;
+  lv_indev_get_point(touch, &point);
+  const auto code = lv_event_get_code(event);
+  if (code == LV_EVENT_PRESSED) {
+    start = point;
+    cancelled = false;
+    return;
+  }
+
+  // 2. 慢拖可能达不到手势速度。离开按钮或偏移过大就取消点击，仍允许继续滑动。
+  if (cancelled) {
+    return;
+  }
+  auto *button = lv_event_get_current_target_obj(event);
+  if (!lv_obj_hit_test(button, &point) || LV_ABS(point.x - start.x) > tTapTolerancePx ||
+      LV_ABS(point.y - start.y) > tTapTolerancePx) {
+    cancelled = true;
+    lv_obj_remove_state(button, LV_STATE_PRESSED);
+    return;
+  }
+
+  // 3. 只有正常松手产生的点击才调用入口
+  if (code == LV_EVENT_CLICKED) {
+    const auto *item = static_cast<const FeatureItem *>(lv_event_get_user_data(event));
+    if (item && item->open) {
+      item->open();
+    }
+  }
+}
+
+bool createFeatureButton(lv_obj_t *page, FeatureItem &item, int32_t index) {
+  // 1. 清除默认样式后再叠加按压颜色，手势交给页面
+  auto *button = lv_button_create(page);
+  if (!button) {
+    return false;
+  }
+  styleSurface(button, tButtonColor, 24);
+  lv_obj_set_style_bg_color(button, lv_color_hex(tButtonPressedColor), LV_STATE_PRESSED);
+  lv_obj_add_flag(button, LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_set_grid_cell(button, LV_GRID_ALIGN_STRETCH, index % 2, 1,
+                       LV_GRID_ALIGN_STRETCH, index / 2, 1);
+
+  // 2. 标签默认不可点击，触摸文字时命中按钮
+  auto *label = createLabel(button, item.label, &ui_zh_20, tTextColor);
+  if (!label) {
+    return false;
+  }
+  lv_obj_center(label);
+
+  // 3. 共用一个回调，任一注册失败由调用方删除整页
+  return lv_obj_add_event_cb(button, onFeatureEvent, LV_EVENT_PRESSED, &item) &&
+         lv_obj_add_event_cb(button, onFeatureEvent, LV_EVENT_PRESSING, &item) &&
+         lv_obj_add_event_cb(button, onFeatureEvent, LV_EVENT_CLICKED, &item);
+}
+
 lv_obj_t *createFeaturePage(lv_indev_t *touch) {
-  // 1. 定义两列三行的网格尺寸和按钮文字
+  // 1. 定义两列三行的网格尺寸
   constexpr static int32_t tColumns[] = {176, 176, LV_GRID_TEMPLATE_LAST};
   constexpr static int32_t tRows[] = {82, 82, 82, LV_GRID_TEMPLATE_LAST};
   constexpr int32_t tGap = 16;
-  constexpr const char *tLabels[] = {
-    "Pomodoro", "Alarm",
-    "Timer", "2048",
-    "Woodfish", "Settings",
-  };
 
   // 2. 创建功能页
   auto *page = createPage(touch);
@@ -138,26 +222,13 @@ lv_obj_t *createFeaturePage(lv_indev_t *touch) {
   lv_obj_set_style_pad_column(page, tGap, 0);
   lv_obj_set_style_pad_row(page, tGap, 0);
 
-  // 4. 逐格创建不可点击的占位按钮，居中显示文字
+  // 4. 按表中顺序创建按钮并绑定入口
   int32_t index = 0;
-  for (const auto *text : tLabels) {
-    auto *button = lv_button_create(page);
-    if (!button) {
+  for (auto &item : features) {
+    if (!createFeatureButton(page, item, index)) {
       lv_obj_delete(page);
       return nullptr;
     }
-
-    styleSurface(button, tButtonColor, 24);
-    lv_obj_remove_flag(button, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_grid_cell(button, LV_GRID_ALIGN_STRETCH, index % 2, 1,
-                         LV_GRID_ALIGN_STRETCH, index / 2, 1);
-
-    auto *label = createLabel(button, text, &lv_font_montserrat_20, tTextColor);
-    if (!label) {
-      lv_obj_delete(page);
-      return nullptr;
-    }
-    lv_obj_center(label);
     ++index;
   }
   return page;
