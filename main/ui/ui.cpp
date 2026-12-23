@@ -1,5 +1,8 @@
 #include "ui/ui.hpp"
 
+#include <cstdio>
+#include <cstring>
+
 #include "apps/alarm/alarm_app.hpp"
 #include "apps/game_2048/game_2048_app.hpp"
 #include "apps/pomodoro/pomodoro_app.hpp"
@@ -8,20 +11,18 @@
 #include "apps/wooden_fish/wooden_fish_app.hpp"
 #include "esp_lv_adapter.h"
 #include "modules/display/display.hpp"
+#include "modules/log/log.hpp"
+#include "modules/time/time_service.hpp"
 #include "platform/display/display_service.hpp"
 #include "ui/assets/fonts/ui_fonts.h"
+#include "ui/page_widgets.hpp"
 
 namespace t_lucky {
 namespace {
 
 constexpr uint8_t tStartupBrightnessPercent = 30;
-constexpr uint32_t tBackgroundColor = 0xF8EFED;
-constexpr uint32_t tClockCardColor = 0xFFFBFA;
-constexpr uint32_t tButtonColor = 0xECD8D8;
-constexpr uint32_t tButtonPressedColor = 0xDFC0C5;
-constexpr uint32_t tAccentColor = 0x98636F;
-constexpr uint32_t tTextColor = 0x48363C;
 constexpr int32_t tTapTolerancePx = 16;
+constexpr const char *tTag = "TL:UI";
 
 struct FeatureItem {
   const char *const label;
@@ -40,6 +41,39 @@ FeatureItem features[] = {
 
 // 页 0 为时钟，页 1 为功能入口，切页时复用这两个页面。
 lv_obj_t *pages[2]{};
+
+struct ClockView {
+  lv_obj_t *time;
+  lv_obj_t *date;
+  lv_timer_t *timer;
+};
+
+ClockView clock_view{};
+
+void refreshClock() {
+  // 1. 从同一份系统时间快照生成时分和日期
+  static constexpr const char *tWeekdays[] = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"};
+  const auto now = TimeService::instance().now();
+  char time[16] = "--:--";
+  char date[48] = "--月--日 · 周--";
+  if (now.valid) {
+    std::snprintf(time, sizeof(time), "%02u:%02u", uint8_t(now.hour), uint8_t(now.minute));
+    std::snprintf(date, sizeof(date), "%u月%u日 · %s", uint8_t(now.month), uint8_t(now.day),
+                  tWeekdays[now.weekday]);
+  }
+
+  // 2. 仅复制变化的文本，局部缓冲区不交给 LVGL 长期持有
+  if (std::strcmp(lv_label_get_text(clock_view.time), time) != 0) {
+    lv_label_set_text(clock_view.time, time);
+  }
+  if (std::strcmp(lv_label_get_text(clock_view.date), date) != 0) {
+    lv_label_set_text(clock_view.date, date);
+  }
+}
+
+void onClockTimer(lv_timer_t *) {
+  refreshClock();
+}
 
 // LVGL 识别到页面手势时，在 LVGL 任务中调用。
 void onPageGesture(lv_event_t *event) {
@@ -61,32 +95,14 @@ void onPageGesture(lv_event_t *event) {
 
   // 3. 手势即使不切页也要取消点击，松手时由 LVGL 发送 PRESS_LOST
   lv_indev_wait_release(touch);
-  if (next) {
+  if (next == pages[0]) {
+    TL_LOGI("Switch page: Features -> Clock");
+    showClockPage();
+  } else if (next) {
+    TL_LOGI("Switch page: Clock -> Features");
+    lv_timer_pause(clock_view.timer);
     lv_screen_load(next);
   }
-}
-
-void styleSurface(lv_obj_t *object, uint32_t color, int32_t radius) {
-  lv_obj_remove_style_all(object);
-  lv_obj_set_style_bg_color(object, lv_color_hex(color), 0);
-  lv_obj_set_style_bg_opa(object, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(object, radius, 0);
-  lv_obj_remove_flag(object, LV_OBJ_FLAG_SCROLLABLE);
-}
-
-lv_obj_t *createLabel(lv_obj_t *parent, const char *text, const lv_font_t *font,
-                      uint32_t color) {
-  // 1. 创建标签
-  auto *label = lv_label_create(parent);
-  if (!label) {
-    return nullptr;
-  }
-
-  // 2. 借用常驻文本，设置字体和颜色
-  lv_label_set_text_static(label, text);
-  lv_obj_set_style_text_font(label, font, 0);
-  lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
-  return label;
 }
 
 lv_obj_t *createPage(lv_indev_t *touch) {
@@ -138,6 +154,14 @@ lv_obj_t *createClockPage(lv_indev_t *touch) {
   lv_obj_align(time, LV_ALIGN_CENTER, 0, -16);
   lv_obj_align(date, LV_ALIGN_CENTER, 0, 25);
   lv_obj_align(battery, LV_ALIGN_TOP_RIGHT, -56, 32);
+
+  // 5. 每次启动只注册一次时钟定时器
+  auto *timer = lv_timer_create(onClockTimer, 1000, nullptr);
+  if (!timer) {
+    lv_obj_delete(page);
+    return nullptr;
+  }
+  clock_view = {time, date, timer};
   return page;
 }
 
@@ -235,6 +259,13 @@ lv_obj_t *createFeaturePage(lv_indev_t *touch) {
 }
 
 void deletePages() {
+  // 1. 释放定时器并清空借用的控件指针
+  if (clock_view.timer) {
+    lv_timer_delete(clock_view.timer);
+    clock_view = {};
+  }
+
+  // 2. 释放已创建的屏幕
   for (auto *&page : pages) {
     if (page) {
       lv_obj_delete(page);
@@ -264,7 +295,7 @@ esp_err_t startUiLocked(lv_display_t *display, lv_indev_t *touch) {
   }
 
   // 4. 加载时钟页并立即刷新首帧
-  lv_screen_load(pages[0]);
+  showClockPage();
   lv_refr_now(display);
 
   // 5. 设置亮度后开屏，开屏失败则恢复原页面并清理新页面
@@ -277,6 +308,19 @@ esp_err_t startUiLocked(lv_display_t *display, lv_indev_t *touch) {
   return result;
 }
 
+}
+
+void showClockPage() {
+  // 1. 首帧和重新入场都立即核对时间
+  refreshClock();
+
+  // 2. 复用主页和定时器
+  lv_screen_load(pages[0]);
+  lv_timer_resume(clock_view.timer);
+}
+
+void showFeaturePage() {
+  lv_screen_load(pages[1]);
 }
 
 esp_err_t ui_init() {

@@ -1,16 +1,23 @@
 // Derived from Desk Buddy, Copyright 2026 Wulu, Apache-2.0.
 // Modified 2026-12-06 for T_lucky_2026 hardware baseline.
+// Modified 2026-12-22 for probing, mode and BCD validation.
 #include "clock_service.hpp"
 
-#include "esp_log.h"
+#include "modules/log/log.hpp"
 
 namespace t_lucky {
 
 namespace {
-constexpr const char *TAG = "TL:Clock";
+constexpr const char *tTag = "TL:RTC";
 constexpr uint8_t kPcf85063Addr = 0x51;
 constexpr uint8_t kRegSeconds = 0x04;
 constexpr int kI2cTimeoutMs = 100;
+constexpr uint8_t tUnsupportedModes = 0xA2; // EXT_TEST、STOP、12_24
+
+bool isBcd(uint8_t value)
+{
+    return (value >> 4) <= 9 && (value & 0x0F) <= 9;
+}
 
 uint8_t bcdToDec(uint8_t bcd)
 {
@@ -48,22 +55,34 @@ bool ClockService::init(i2c_master_bus_handle_t i2c_bus)
     if (_rtc_dev) return true;
 
     if (i2c_bus == nullptr) {
-        ESP_LOGW(TAG, "I2C bus handle is NULL, running without hardware RTC");
+        TL_LOGW("I2C bus handle is NULL, running without hardware RTC");
         return false;
     }
 
-    // 2. 以 400 kHz 将 PCF85063A 接入总线
+    // 2. 区分地址无应答和总线故障
+    _rtc_bus = i2c_bus;
+    const auto probe = i2c_master_probe(i2c_bus, kPcf85063Addr, kI2cTimeoutMs);
+    if (probe == ESP_ERR_NOT_FOUND) {
+        TL_LOGW("RTC not detected at 0x51");
+        return false;
+    }
+    if (probe != ESP_OK) {
+        TL_LOGW("RTC probe failed: %s", esp_err_to_name(probe));
+        return false;
+    }
+
+    // 3. 以 400 kHz 将 PCF85063A 接入总线
     i2c_device_config_t dev_cfg = {};
     dev_cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
     dev_cfg.device_address = kPcf85063Addr;
     dev_cfg.scl_speed_hz = 400000;
 
     if (i2c_master_bus_add_device(i2c_bus, &dev_cfg, &_rtc_dev) != ESP_OK) {
-        ESP_LOGW(TAG, "Failed to attach PCF85063A on I2C");
+        TL_LOGW("Failed to attach PCF85063A on I2C");
         return false;
     }
 
-    // 3. 试读日历寄存器，通信失败时移除设备
+    // 4. 试读日历寄存器，通信失败时移除设备
     DateTime dt{};
     if (readRtc(dt)) return true;
     i2c_master_bus_rm_device(_rtc_dev);
@@ -73,19 +92,32 @@ bool ClockService::init(i2c_master_bus_handle_t i2c_bus)
 
 bool ClockService::readRtc(DateTime &out)
 {
-    // 1. 检查 RTC 句柄，从秒寄存器起连续读取 7 字节
+    // 1. 从 Control_1 连读到年份，日历字段在同一笔事务中取出
+    out = {};
     if (!_rtc_dev) {
         return false;
     }
-    uint8_t reg = kRegSeconds;
-    uint8_t raw[7] = {};
-    esp_err_t err = i2c_master_transmit_receive(_rtc_dev, &reg, 1, raw, sizeof(raw), kI2cTimeoutMs);
+    uint8_t reg = 0;
+    uint8_t registers[11] = {};
+    esp_err_t err = i2c_master_transmit_receive(_rtc_dev, &reg, 1, registers, sizeof(registers), kI2cTimeoutMs);
     if (err != ESP_OK) {
+        TL_LOGW("RTC read failed: %s", esp_err_to_name(err));
         return false;
     }
 
-    // 2. 提取停振标志，将 BCD 日期和时间转为十进制
-    const bool os_stopped = (raw[0] & 0x80) != 0;
+    // 2. 通信成功仍可能停振、处于非正常模式或含非法 BCD
+    const auto *raw = registers + kRegSeconds;
+    if ((raw[0] & 0x80) || (registers[0] & tUnsupportedModes)) {
+        TL_LOGW("RTC invalid: OS=%u control=0x%02x", unsigned(raw[0] >> 7), unsigned(registers[0]));
+        return true;
+    }
+    if (!isBcd(raw[0]) || !isBcd(raw[1] & 0x7F) || !isBcd(raw[2] & 0x3F) ||
+        !isBcd(raw[3] & 0x3F) || !isBcd(raw[5] & 0x1F) || !isBcd(raw[6])) {
+        TL_LOGW("Invalid RTC BCD");
+        return true;
+    }
+
+    // 3. 解码日历并逐项核验范围
     out.second = bcdToDec(raw[0] & 0x7F);
     out.minute = bcdToDec(raw[1] & 0x7F);
     out.hour = bcdToDec(raw[2] & 0x3F);
@@ -94,9 +126,7 @@ bool ClockService::readRtc(DateTime &out)
     out.month = bcdToDec(raw[5] & 0x1F);
     out.year = 2000 + bcdToDec(raw[6]);
 
-    // 3. 根据停振标志和日期时间范围判断读数是否有效
-    out.valid = !os_stopped &&
-                out.year >= 2024 && out.year <= 2099 &&
+    out.valid = out.year >= tMinYear && out.year <= tMaxYear &&
                 out.month >= 1 && out.month <= 12 &&
                 out.day >= 1 && out.day <= daysInMonth(out.year, out.month) &&
                 out.hour >= 0 && out.hour <= 23 &&
@@ -112,16 +142,31 @@ bool ClockService::readRtc(DateTime &out)
 
 bool ClockService::writeRtc(const DateTime &dt)
 {
-    // 1. 检查 RTC 句柄和日期时间范围
-    if (!_rtc_dev) {
-        return false;
-    }
-    if (dt.year < 2024 || dt.year > 2099 || dt.month < 1 || dt.month > 12 ||
+    // 1. 校验日期时间，启动时未挂载成功则重试一次
+    if (dt.year < tMinYear || dt.year > tMaxYear || dt.month < 1 || dt.month > 12 ||
         dt.day < 1 || dt.day > daysInMonth(dt.year, dt.month) ||
         dt.hour < 0 || dt.hour > 23 || dt.minute < 0 || dt.minute > 59 ||
         dt.second < 0 || dt.second > 59) return false;
 
-    // 2. 按寄存器顺序编码日期时间，并根据日期计算星期
+    if (!_rtc_dev && !init(_rtc_bus)) return false;
+
+    // 2. 仅主动校时才恢复走时和 24 小时制，保留负载电容等设置
+    uint8_t reg = 0, control = 0;
+    auto err = i2c_master_transmit_receive(_rtc_dev, &reg, 1, &control, 1, kI2cTimeoutMs);
+    if (err != ESP_OK) {
+        TL_LOGE("RTC control read failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    if (control & tUnsupportedModes) {
+        const uint8_t mode[] = {reg, static_cast<uint8_t>(control & ~tUnsupportedModes)};
+        err = i2c_master_transmit(_rtc_dev, mode, sizeof(mode), kI2cTimeoutMs);
+        if (err != ESP_OK) {
+            TL_LOGE("RTC mode write failed: %s", esp_err_to_name(err));
+            return false;
+        }
+    }
+
+    // 3. 按寄存器顺序编码日期时间，并根据日期计算星期
     uint8_t buf[8] = {};
     buf[0] = kRegSeconds;
     buf[1] = decToBcd(static_cast<uint8_t>(dt.second)) & 0x7F;
@@ -130,11 +175,16 @@ bool ClockService::writeRtc(const DateTime &dt)
     buf[4] = decToBcd(static_cast<uint8_t>(dt.day));
     buf[5] = static_cast<uint8_t>(computeWeekday(dt.year, dt.month, dt.day) & 0x07);
     buf[6] = decToBcd(static_cast<uint8_t>(dt.month));
-    buf[7] = decToBcd(static_cast<uint8_t>(dt.year >= 2000 ? dt.year - 2000 : 26));
+    buf[7] = decToBcd(static_cast<uint8_t>(dt.year - 2000));
 
-    // 3. 从秒寄存器开始一次写入日历数据
-    esp_err_t err = i2c_master_transmit(_rtc_dev, buf, sizeof(buf), kI2cTimeoutMs);
-    return err == ESP_OK;
+    // 4. 从秒寄存器开始一次写入日历数据
+    err = i2c_master_transmit(_rtc_dev, buf, sizeof(buf), kI2cTimeoutMs);
+    if (err != ESP_OK) {
+        TL_LOGE("RTC write failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    TL_LOGI("RTC write successful");
+    return true;
 }
 
 int ClockService::daysInMonth(int year, int month)

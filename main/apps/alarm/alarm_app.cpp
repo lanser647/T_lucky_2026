@@ -1,11 +1,16 @@
 #include "apps/alarm/alarm_app.hpp"
 
-#include "esp_log.h"
+#include "modules/log/log.hpp"
 
 namespace t_lucky {
+namespace {
+
+constexpr const char *tTag = "TL:AlarmApp";
+
+}
 
 void AlarmApp::open() {
-  ESP_LOGI("TL:AlarmApp", "Alarm entry clicked");
+  TL_LOGI("Alarm entry clicked");
 }
 
 }

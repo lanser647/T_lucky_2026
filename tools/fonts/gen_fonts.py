@@ -1,6 +1,7 @@
 """Generate static LVGL subsets from Noto Sans CJK SC Bold 2.004."""
-# 字体资源生成脚本，负责把原始字体转换成 LVGL 可以直接使用的 C 语言字体文件
+# 字体资源生成脚本，负责把原始字体转换成 LVGL 可以直接使用的 C 语言字体文件；
 # tools/fonts/characters.txt(gen_fonts.py 会读取它，提取所有不重复的字符，再生成 ui_zh_20.c)
+# 先修改 tools/fonts/characters.txt，再在工程根目录执行python3 tools/fonts/gen_fonts.py
 import argparse
 from pathlib import Path
 import re

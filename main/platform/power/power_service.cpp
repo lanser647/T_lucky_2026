@@ -3,13 +3,13 @@
 #include "power_service.hpp"
 
 #include <algorithm>
-#include "esp_log.h"
+#include "modules/log/log.hpp"
 #include "esp_system.h"
 
 namespace t_lucky {
 
 namespace {
-constexpr const char *TAG = "TL:Power";
+constexpr const char *tTag = "TL:Power";
 constexpr uint8_t kAxp2101Addr = 0x34;
 constexpr uint8_t kRegStatus1 = 0x00;
 constexpr uint8_t kRegChipId = 0x03;
@@ -57,7 +57,7 @@ bool PowerService::init(i2c_master_bus_handle_t i2c_bus)
     // 1. 检查 PMU 初始化状态和共享 I²C 总线
     if (_pmu_dev) return _battery.pmu_present;
     if (i2c_bus == nullptr) {
-        ESP_LOGW(TAG, "I2C bus NULL, AXP2101 battery monitoring disabled");
+        TL_LOGW("I2C bus NULL, AXP2101 battery monitoring disabled");
         return false;
     }
 
@@ -68,7 +68,7 @@ bool PowerService::init(i2c_master_bus_handle_t i2c_bus)
     cfg.scl_speed_hz = 400000;
 
     if (i2c_master_bus_add_device(i2c_bus, &cfg, &_pmu_dev) != ESP_OK) {
-        ESP_LOGW(TAG, "Failed to add AXP2101 I2C device");
+        TL_LOGW("Failed to add AXP2101 I2C device");
         return false;
     }
 
@@ -87,17 +87,17 @@ bool PowerService::init(i2c_master_bus_handle_t i2c_bus)
         pollPmu();
         _power_key_ready = configurePowerKey();
         if (!_power_key_ready) {
-            ESP_LOGW(TAG, "Unable to configure AXP2101 PWR key");
+            TL_LOGW("Unable to configure AXP2101 PWR key");
         }
-        ESP_LOGI(TAG, "AXP2101 ready (chip=0x%02X, bat=%d%%, %umV, chg=%d)",
-                 chip_id, _battery.percent, _battery.batt_mv, _battery.charging);
+        TL_LOGI("AXP2101 ready (chip=0x%02X, bat=%d%%, %umV, chg=%d)",
+                 unsigned(chip_id), _battery.percent, unsigned(_battery.batt_mv), int(_battery.charging));
         return true;
     }
 
     // 5. 芯片未响应时移除设备并清空句柄
     i2c_master_bus_rm_device(_pmu_dev);
     _pmu_dev = nullptr;
-    ESP_LOGW(TAG, "AXP2101 did not respond at 0x34");
+    TL_LOGW("AXP2101 did not respond at 0x34");
     return false;
 }
 

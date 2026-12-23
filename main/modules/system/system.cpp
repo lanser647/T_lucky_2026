@@ -1,14 +1,16 @@
 #include "modules/system/system.hpp"
 
 #include "modules/system_monitor/system_monitor.hpp"
+#include "modules/time/time_service.hpp"
 
 namespace t_lucky {
 
 void system_init() {
-  SystemMonitor::start();
+  // 1. 恢复时间，失败时主页保持未校准
+  TimeService::instance().init();
 
-  // TODO: 接入硬件监控、空闲管理、计时提醒和按需扫码校时。
-  // 后台任务需等 UI 就绪后再向页面发送更新。
+  // 2. 独立启动系统监控
+  SystemMonitor::start();
 }
 
 }

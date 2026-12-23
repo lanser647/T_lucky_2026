@@ -16,13 +16,13 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lv_adapter.h"
 #include "esp_memory_utils.h"
-#include "esp_log.h"
+#include "modules/log/log.hpp"
 
 namespace t_lucky {
 
 namespace {
 
-constexpr const char *TAG = "TL:Display";
+constexpr const char *tTag = "TL:Display";
 // 按 30 行像素计算内部 DMA 缓冲区大小。
 constexpr int kDrawLines = 30;
 constexpr size_t kPixelBytes = BSP_LCD_BITS_PER_PIXEL / 8;
@@ -92,7 +92,7 @@ esp_err_t createPanel(esp_lcd_panel_handle_t &panel, esp_lcd_panel_io_handle_t &
     bus.data6_io_num = -1;
     bus.data7_io_num = -1;
     bus.max_transfer_sz = kAnimationDmaBytes;
-    ESP_RETURN_ON_ERROR(spi_bus_initialize(BSP_LCD_SPI_NUM, &bus, SPI_DMA_CH_AUTO), TAG, "QSPI bus");
+    ESP_RETURN_ON_ERROR(spi_bus_initialize(BSP_LCD_SPI_NUM, &bus, SPI_DMA_CH_AUTO), tTag, "QSPI bus");
 
     // 2. 创建面板通信接口，设置时钟和命令格式
     esp_lcd_panel_io_spi_config_t io_config{};
@@ -104,7 +104,7 @@ esp_err_t createPanel(esp_lcd_panel_handle_t &panel, esp_lcd_panel_io_handle_t &
     io_config.lcd_param_bits = 8;
     io_config.flags.quad_mode = true;
     ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_spi(static_cast<esp_lcd_spi_bus_handle_t>(BSP_LCD_SPI_NUM),
-                                                 &io_config, &io), TAG, "panel IO");
+                                                 &io_config, &io), tTag, "panel IO");
 
     // 3. 加载 CO5300 初始化指令表并创建面板
     co5300_vendor_config_t vendor{};
@@ -116,10 +116,10 @@ esp_err_t createPanel(esp_lcd_panel_handle_t &panel, esp_lcd_panel_io_handle_t &
     panel_config.rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB;
     panel_config.bits_per_pixel = BSP_LCD_BITS_PER_PIXEL;
     panel_config.vendor_config = &vendor;
-    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_co5300(io, &panel_config, &panel), TAG, "CO5300 panel");
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_co5300(io, &panel_config, &panel), tTag, "CO5300 panel");
 
     // 4. 复位面板并执行初始化指令
-    ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(panel), TAG, "panel reset");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(panel), tTag, "panel reset");
     return esp_lcd_panel_init(panel);
 }
 
@@ -237,25 +237,25 @@ esp_err_t writeDisplayBrightness(uint8_t percent)
 void setDisplayBrightness(uint8_t percent)
 {
     if (writeDisplayBrightness(percent) != ESP_OK) {
-        ESP_LOGW(TAG, "Unable to set panel brightness to %u%%", percent);
+        TL_LOGW("Unable to set panel brightness to %u%%", unsigned(percent));
     }
 }
 
 esp_err_t setDisplayPower(bool on)
 {
     // 1. 检查面板和通信句柄
-    ESP_RETURN_ON_FALSE(transfer.panel && transfer.io, ESP_ERR_INVALID_STATE, TAG, "missing panel");
+    ESP_RETURN_ON_FALSE(transfer.panel && transfer.io, ESP_ERR_INVALID_STATE, tTag, "missing panel");
 
     // 2. 开屏时先退出休眠，再开启显示
     if (on) {
-        ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_sleep(transfer.panel, false), TAG, "CO5300 Sleep Out");
+        ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_sleep(transfer.panel, false), tTag, "CO5300 Sleep Out");
         return esp_lcd_panel_disp_on_off(transfer.panel, true);
     }
 
     // 3. 关屏时等待传输结束，亮度归零后关闭显示并休眠
-    ESP_RETURN_ON_ERROR(waitForQueuedPanelTransfers(transfer.io), TAG, "pending pixel transfers");
-    ESP_RETURN_ON_ERROR(writeDisplayBrightness(0), TAG, "CO5300 brightness");
-    ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(transfer.panel, false), TAG, "CO5300 display off");
+    ESP_RETURN_ON_ERROR(waitForQueuedPanelTransfers(transfer.io), tTag, "pending pixel transfers");
+    ESP_RETURN_ON_ERROR(writeDisplayBrightness(0), tTag, "CO5300 brightness");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(transfer.panel, false), tTag, "CO5300 display off");
     return esp_lcd_panel_disp_sleep(transfer.panel, true);
 }
 
@@ -266,7 +266,7 @@ void setDisplayAnimationRegion(const lv_area_t *area)
         transfer.animation_area = {0, 0, -1, -1};
         const auto result = waitForQueuedPanelTransfers(transfer.io);
         if (result != ESP_OK) {
-            ESP_LOGW(TAG, "Unable to release animation DMA buffer: %s", esp_err_to_name(result));
+            TL_LOGW("Unable to release animation DMA buffer: %s", esp_err_to_name(result));
             return;
         }
         heap_caps_free(transfer.animation_buffer);
@@ -289,7 +289,7 @@ void setDisplayAnimationRegion(const lv_area_t *area)
     // 4. 申请内部 DMA 缓冲区，成功后记录新区域
     transfer.animation_buffer = heap_caps_aligned_alloc(kDmaAlignment, bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     if (!transfer.animation_buffer) {
-        ESP_LOGW(TAG, "Unable to reserve %zu bytes for contiguous animation transfers", bytes);
+        TL_LOGW("Unable to reserve %zu bytes for contiguous animation transfers", bytes);
         return;
     }
     transfer.animation_area = region;
@@ -322,7 +322,7 @@ lv_display_t *startDisplay(lv_indev_t *&touch_input)
     auto *display = esp_lv_adapter_register_display(&profile);
     auto *buffer = display ? lv_display_get_buf_active(display) : nullptr;
     if (!buffer || buffer->data_size < kDmaBytes || !esp_ptr_dma_capable(buffer->data)) {
-        ESP_LOGE(TAG, "Unable to allocate the internal DMA buffer");
+        TL_LOGE("Unable to allocate the internal DMA buffer");
         return nullptr;
     }
     if (esp_lv_adapter_set_area_rounder_cb(display, alignPanelArea, nullptr) != ESP_OK) {
@@ -369,10 +369,10 @@ lv_display_t *startDisplay(lv_indev_t *&touch_input)
 
     // 8. 记录实际缓冲方案并返回显示句柄
     if (use_psram) {
-        ESP_LOGI(TAG, "AMOLED ready at %d MHz QSPI with a %zu-byte PSRAM draw buffer and two SRAM staging buffers (%d lines)",
+        TL_LOGI("AMOLED ready at %d MHz QSPI with a %zu-byte PSRAM draw buffer and two SRAM staging buffers (%d lines)",
                  kPanelClockHz / 1000000, kFrameBytes, kDrawLines);
     } else {
-        ESP_LOGW(TAG, "PSRAM draw buffer unavailable; AMOLED ready with an internal draw buffer and staging");
+        TL_LOGW("PSRAM draw buffer unavailable; AMOLED ready with an internal draw buffer and staging");
     }
     return display;
 }

@@ -8,7 +8,7 @@
 #include <new>
 
 #include "esp_heap_caps.h"
-#include "esp_log.h"
+#include "modules/log/log.hpp"
 #include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -25,7 +25,7 @@ namespace t_lucky {
 namespace {
 
 constexpr bool tEnableSystemMonitor = true;
-constexpr const char *tTag = "TL:SystemMonitor";
+constexpr const char *tTag = "TL:Monitor";
 
 #if T_LUCKY_MONITOR_AVAILABLE
 constexpr uint32_t tMonitorIntervalMs = 5000;
@@ -51,7 +51,7 @@ bool collectTaskStats(Snapshot &sample) {
   sample.tasks.reset(new (std::nothrow) TaskStatus_t[capacity]);
   sample.names.reset(new (std::nothrow) TaskName[capacity]);
   if (!sample.tasks || !sample.names) {
-    ESP_LOGW(tTag, "Task snapshot allocation failed");
+    TL_LOGW("Task snapshot allocation failed");
     return false;
   }
 
@@ -68,7 +68,7 @@ bool collectTaskStats(Snapshot &sample) {
 
   // 3. 快照容量不足时放弃本轮，下轮按最新任务数重新分配
   if (!sample.count) {
-    ESP_LOGW(tTag, "Task snapshot capacity exceeded (%u)", unsigned(capacity));
+    TL_LOGW("Task snapshot capacity exceeded (%u)", unsigned(capacity));
     return false;
   }
   return true;
@@ -107,7 +107,7 @@ void printTaskStats(Snapshot &before, const Snapshot &after) {
   // 1. 用无符号差值计算实际采样时长，排除零时长和异常长的采样
   const uint64_t elapsed_us = after.time_us - before.time_us;
   if (!elapsed_us || elapsed_us > UINT32_MAX) {
-    ESP_LOGW(tTag, "Invalid sampling interval");
+    TL_LOGW("Invalid sampling interval");
     return;
   }
 
@@ -205,6 +205,7 @@ void monitorTask(void *) {
 void SystemMonitor::start() {
   // 1. 关闭监控时跳过启动
   if constexpr (!tEnableSystemMonitor) {
+    TL_LOGI("Monitor disabled");
     return;
   }
 
@@ -218,10 +219,12 @@ void SystemMonitor::start() {
   // 3. 创建不绑核的低优先级任务，ESP-IDF 的栈大小单位为字节
   if (xTaskCreate(monitorTask, "sys_monitor", tStackBytes, nullptr, tPriority, nullptr) != pdPASS) {
     started.clear();
-    ESP_LOGE(tTag, "Failed to create sys_monitor");
+    TL_LOGE("Failed to create sys_monitor");
+  } else {
+    TL_LOGI("sys_monitor started");
   }
 #else
-  ESP_LOGW(tTag, "Task statistics unavailable, monitor disabled");
+  TL_LOGW("Task statistics unavailable, monitor disabled");
 #endif
 }
 

@@ -1,12 +1,17 @@
 #include "modules/audio/audio.hpp"
 
-#include "esp_log.h"
+#include "modules/log/log.hpp"
 
 namespace t_lucky {
+namespace {
+
+constexpr const char *tTag = "TL:Audio";
+
+}
 
 void audio_init() {
   // TODO: 初始化音频硬件，创建播放队列和播放任务。
-  ESP_LOGI("TL:Audio", "audio_init reserved, not implemented");
+  TL_LOGI("audio_init reserved, not implemented");
 }
 
 }

@@ -1,11 +1,16 @@
 #include "apps/wooden_fish/wooden_fish_app.hpp"
 
-#include "esp_log.h"
+#include "modules/log/log.hpp"
 
 namespace t_lucky {
+namespace {
+
+constexpr const char *tTag = "TL:WoodenFishApp";
+
+}
 
 void WoodenFishApp::open() {
-  ESP_LOGI("TL:WoodenFishApp", "Wooden fish entry clicked");
+  TL_LOGI("Wooden fish entry clicked");
 }
 
 }

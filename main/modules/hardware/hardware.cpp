@@ -1,12 +1,21 @@
 #include "modules/hardware/hardware.hpp"
 
-#include "esp_log.h"
+#include "bsp/esp-bsp.h"
+#include "modules/log/log.hpp"
+#include "platform/rtc/clock_service.hpp"
 
 namespace t_lucky {
+namespace {
+
+constexpr const char *tTag = "TL:Hardware";
+
+}
 
 void hardware_init() {
-  // TODO: 复用触摸已初始化的 I²C 总线，接入 RTC、PMU 和可选的 IMU，配置 GPIO 按键。
-  ESP_LOGI("TL:Hardware", "hardware_init reserved, not implemented");
+  // 借用 bsp_touch_new 已建立的总线，RTC 缺席时仍允许显示和触摸。
+  if (ClockService::instance().init(bsp_i2c_get_handle())) {
+    TL_LOGI("RTC attached");
+  }
 }
 
 }

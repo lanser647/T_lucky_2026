@@ -13,6 +13,8 @@ struct DateTime {
 // Hardware calendar only; caller owns timezone and system-clock synchronization.
 class ClockService {
 public:
+  static constexpr int tMinYear = 2024;
+  static constexpr int tMaxYear = 2099;
   static ClockService &instance();
   bool init(i2c_master_bus_handle_t bus);
   // 返回值表示通信是否成功，时间是否可信另看 out.valid。
@@ -22,6 +24,7 @@ public:
   static int daysInMonth(int year, int month);
 private:
   ClockService() = default;
+  i2c_master_bus_handle_t _rtc_bus = nullptr; // 借用 BSP 常驻总线，仅主动校时时重试挂载
   i2c_master_dev_handle_t _rtc_dev = nullptr;
 };
 }

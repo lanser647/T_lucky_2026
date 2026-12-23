@@ -1,11 +1,16 @@
 #include "apps/timer/timer_app.hpp"
 
-#include "esp_log.h"
+#include "modules/log/log.hpp"
 
 namespace t_lucky {
+namespace {
+
+constexpr const char *tTag = "TL:TimerApp";
+
+}
 
 void TimerApp::open() {
-  ESP_LOGI("TL:TimerApp", "Timer entry clicked");
+  TL_LOGI("Timer entry clicked");
 }
 
 }

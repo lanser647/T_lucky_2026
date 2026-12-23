@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#F8EFED">
+<title>T_lucky · 同步时间</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f8efed;color:#48363c;font:16px/1.6 system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px 18px}
+main{width:min(100%,390px);text-align:center}
+header{color:#98636f;letter-spacing:.14em;font-size:14px;font-weight:650}
+h1{font-size:25px;letter-spacing:.04em;margin:12px 0 24px}
+article{background:#fffbfa;border-radius:28px;padding:28px 20px 22px;box-shadow:0 12px 44px #98636f0d}
+small{font-size:14px;color:#875461}
+time{display:block;font-size:clamp(36px,12vw,52px);font-variant-numeric:tabular-nums;font-weight:600;line-height:1.25;margin:8px 0 4px}
+#date{font-size:15px}
+button{display:block;width:100%;margin-top:26px;border:none;border-radius:20px;background:#98636f;color:white;font:inherit;font-size:18px;font-weight:600;min-height:56px;cursor:pointer}
+button:active{background:#804957}
+button:disabled{background:#ecd8d8;color:#48363c;cursor:default}
+p{font-size:15px;margin:22px 8px 0;min-height:3.2em;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+  <header>T_lucky</header>
+  <h1>同步手机时间</h1>
+  <article>
+    <small>北京时间 · UTC+8</small>
+    <time id="clock">--:--:--</time>
+    <div id="date">读取手机时间中</div>
+    <button id="sync" type="button">同步时间</button>
+  </article>
+  <p id="message" role="status" aria-live="polite">请核对上方时间，再点同步。<br>保持连接设备热点，无需互联网。</p>
+</main>
+<script>
+const clock = document.getElementById('clock');
+const date = document.getElementById('date');
+const button = document.getElementById('sync');
+const message = document.getElementById('message');
+const pad = value => ('0' + value).slice(-2);
+
+function refresh() {
+  // 仅预览按北京时间显示，发给设备的仍是原始 Unix 秒。
+  const d = new Date(Date.now() + 8 * 3600000);
+  clock.textContent = [d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()].map(pad).join(':');
+  date.textContent = (d.getUTCMonth() + 1) + '月' + d.getUTCDate() + '日 · 周' + '日一二三四五六'[d.getUTCDay()];
+}
+refresh();
+setInterval(refresh, 1000);
+
+button.onclick = function () {
+  if (button.disabled) return;
+  button.disabled = true;
+  button.textContent = '正在同步…';
+  message.textContent = '设备正在校验时钟，请保持连接。';
+  const request = new XMLHttpRequest();
+  request.open('POST', '/api/sync_time');
+  request.timeout = 8000;
+  request.setRequestHeader('Content-Type', 'text/plain');
+  request.setRequestHeader('X-Time-Sync', '1');
+  request.onload = function () {
+    if (request.status === 200 && request.responseText === 'ok') {
+      button.textContent = '同步成功';
+      message.textContent = '时间已保存。设备将关闭热点并返回时钟主页。';
+    } else if (request.status === 400 || request.status === 408) {
+      retry('请检查手机时间是否在 2024 至 2099 年内，再试一次。');
+    } else {
+      button.textContent = '请重新扫码';
+      message.textContent = request.status === 500 ? '未能确认写入，请在设备上重试。' : '本次校时已结束，请查看设备。';
+    }
+  };
+  function retry(text) {
+    button.disabled = false;
+    button.textContent = '重新尝试';
+    message.textContent = text;
+  }
+  request.onerror = request.ontimeout = function () {
+    retry('没有收到回复，请先查看设备。若仍在等待扫码，请连接热点后重试。');
+  };
+  request.send(String(Math.floor(Date.now() / 1000)));
+};
+</script>
+</body>
+</html>

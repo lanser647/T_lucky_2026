@@ -1,11 +1,16 @@
 #include "apps/pomodoro/pomodoro_app.hpp"
 
-#include "esp_log.h"
+#include "modules/log/log.hpp"
 
 namespace t_lucky {
+namespace {
+
+constexpr const char *tTag = "TL:PomodoroApp";
+
+}
 
 void PomodoroApp::open() {
-  ESP_LOGI("TL:PomodoroApp", "Pomodoro entry clicked");
+  TL_LOGI("Pomodoro entry clicked");
 }
 
 }
