@@ -10,7 +10,7 @@ void system_init() {
   TimeService::instance().init();
 
   // 2. 独立启动系统监控
-  SystemMonitor::start();
+  // SystemMonitor::start();
 }
-
+    
 }

@@ -2,9 +2,91 @@
 
 #include "ui/page_widgets.hpp"
 
+#include "modules/audio/sound_service.hpp"
+#include "modules/display/display.hpp"
+#include "ui/ui.hpp"
 #include "ui/assets/fonts/ui_fonts.h"
 
 namespace t_lucky {
+namespace {
+
+constexpr int32_t tTapTolerancePx = 16;
+
+void onBackClicked(lv_event_t *event) {
+  auto *screen = lv_obj_get_screen(lv_event_get_current_target_obj(event));
+  showFeaturePage();
+  lv_obj_delete(screen);
+}
+
+void onButtonEvent(lv_event_t *event) {
+  // 1. 单触摸设备一次只有一个按压目标，每次按下重新记录起点
+  static lv_point_t start{};
+  static bool cancelled = false;
+  auto *touch = lv_event_get_indev(event);
+  if (!touch) {
+    lv_event_stop_processing(event);
+    return;
+  }
+  lv_point_t point;
+  lv_indev_get_point(touch, &point);
+  const auto code = lv_event_get_code(event);
+  if (code == LV_EVENT_PRESSED) {
+    start = point;
+    cancelled = false;
+    return;
+  }
+
+  // 2. 慢拖可能达不到手势速度。离开按钮或偏移过大就取消点击，仍允许继续滑动。
+  auto *button = lv_event_get_current_target_obj(event);
+  if (cancelled || lv_obj_has_state(button, LV_STATE_DISABLED) ||
+      !lv_obj_hit_test(button, &point) || LV_ABS(point.x - start.x) > tTapTolerancePx ||
+      LV_ABS(point.y - start.y) > tTapTolerancePx) {
+    cancelled = true;
+    lv_obj_remove_state(button, LV_STATE_PRESSED);
+    lv_event_stop_processing(event);
+    return;
+  }
+
+  // 3. 先发音效请求，后续业务回调可能删除整屏
+  if (code == LV_EVENT_CLICKED) {
+    SoundService::instance().play(SoundEffect::Click);
+  }
+}
+
+}
+
+bool bindButtonClick(lv_obj_t *button, lv_event_cb_t on_click, void *context) {
+  // 锁定按下目标，避免拖进木鱼区域产生新的 PRESSED。
+  lv_obj_add_flag(button, LV_OBJ_FLAG_PRESS_LOCK);
+  return lv_obj_add_event_cb(button, onButtonEvent, LV_EVENT_PRESSED, nullptr) &&
+         lv_obj_add_event_cb(button, onButtonEvent, LV_EVENT_PRESSING, nullptr) &&
+         lv_obj_add_event_cb(button, onButtonEvent, LV_EVENT_CLICKED, nullptr) &&
+         lv_obj_add_event_cb(button, on_click, LV_EVENT_CLICKED, context);
+}
+
+lv_obj_t *createAppScreen(const char *title, lv_event_cb_t on_delete) {
+  // 1. 在六宫格所在显示器上创建独立屏，不继承一级手势
+  auto *previous = lv_display_get_default();
+  lv_display_set_default(getDisplayHandles().display);
+  auto *screen = lv_obj_create(nullptr);
+  lv_display_set_default(previous);
+  if (!screen) {
+    return nullptr;
+  }
+  styleSurface(screen, tBackgroundColor, 0);
+  lv_obj_add_flag(screen, LV_OBJ_FLAG_PRESS_LOCK);
+
+  // 2. 沿用设置页的导航位置，失败时不切屏
+  auto *back = createAction(screen, "返回", 90, 48, onBackClicked);
+  auto *heading = createLabel(screen, title, &ui_zh_20, tTextColor);
+  if (!back || !heading || !lv_obj_add_event_cb(screen, on_delete, LV_EVENT_DELETE, nullptr)) {
+    lv_obj_delete(screen);
+    return nullptr;
+  }
+  lv_obj_set_pos(back, 24, 24);
+  lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, 48 - ui_zh_20.line_height / 2);
+  return screen;
+}
 
 void styleSurface(lv_obj_t *object, uint32_t color, int32_t radius) {
   lv_obj_remove_style_all(object);
@@ -39,11 +121,10 @@ lv_obj_t *createAction(lv_obj_t *parent, const char *text, int32_t width, int32_
   styleSurface(button, tButtonColor, 22);
   lv_obj_set_size(button, width, height);
   lv_obj_set_style_bg_color(button, lv_color_hex(tButtonPressedColor), LV_STATE_PRESSED);
-  lv_obj_remove_flag(button, LV_OBJ_FLAG_PRESS_LOCK);
 
   // 2. 绑定点击动作，标签和回调随按钮一起释放
   auto *label = createLabel(button, text, &ui_zh_20, tTextColor);
-  if (!label || !lv_obj_add_event_cb(button, on_click, LV_EVENT_CLICKED, nullptr)) {
+  if (!label || !bindButtonClick(button, on_click)) {
     lv_obj_delete(button);
     return nullptr;
   }

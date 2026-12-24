@@ -4,10 +4,13 @@ SRCS
     "main.cpp"
     "modules/log/log.cpp"
     "modules/services/services.cpp"
+    "modules/storage/storage_nvs.cpp"
     "modules/display/display.cpp"
     "modules/hardware/hardware.cpp"
     "modules/file_system/file_system.cpp"
     "modules/audio/audio.cpp"
+    "modules/audio/sound_effects.cpp"
+    "modules/audio/sound_service.cpp"
     "modules/system/system.cpp"
     "modules/time/time_service.cpp"
     "modules/wifi/wifi_service.cpp"
@@ -16,15 +19,20 @@ SRCS
     "modules/time_sync/time_sync_service.cpp"
     "modules/system_monitor/system_monitor.cpp"
     "apps/pomodoro/pomodoro_app.cpp"
+    "apps/pomodoro/pomodoro_timer.cpp"
     "apps/alarm/alarm_app.cpp"
     "apps/timer/timer_app.cpp"
     "apps/game_2048/game_2048_app.cpp"
     "apps/wooden_fish/wooden_fish_app.cpp"
+    "apps/wooden_fish/mallet_motion.cpp"
     "apps/settings/settings_app.cpp"
     "ui/ui.cpp"
     "ui/page_widgets.cpp"
     "ui/pages/settings_page.cpp"
+    "ui/pages/pomodoro_page.cpp"
+    "ui/pages/wooden_fish_page.cpp"
     "ui/pages/time_sync_page.cpp"
+    "ui/assets/images/woodfish_art.c"
     "ui/assets/fonts/ui_zh_20.c"
     "ui/assets/fonts/clock_digits_48.c"
     "platform/audio/audio_output.cpp"
@@ -41,6 +49,7 @@ SRCS
   REQUIRES
     esp_driver_gpio
     esp_driver_i2c
+    esp_driver_i2s
     esp_driver_spi
     esp_lcd
     esp_timer

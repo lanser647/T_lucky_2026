@@ -11,9 +11,13 @@ constexpr uint32_t tButtonPressedColor = 0xDFC0C5;
 constexpr uint32_t tAccentColor = 0x98636F;
 constexpr uint32_t tTextColor = 0x48363C;
 
+// 创建带返回键的二级屏，成功后由调用方加载，删除回调负责清理页内资源。
+lv_obj_t *createAppScreen(const char *title, lv_event_cb_t on_delete);
 void styleSurface(lv_obj_t *object, uint32_t color, int32_t radius);
 // 只借用常驻字符串，动态内容另用 lv_label_set_text 复制。
 lv_obj_t *createLabel(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color);
+// 单触摸设备共用拖动取消和点击反馈。回调可在执行中删除按钮。
+bool bindButtonClick(lv_obj_t *button, lv_event_cb_t on_click, void *context = nullptr);
 lv_obj_t *createAction(lv_obj_t *parent, const char *text, int32_t width, int32_t height,
                        lv_event_cb_t on_click);
 

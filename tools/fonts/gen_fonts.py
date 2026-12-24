@@ -38,7 +38,7 @@ def require_glyphs(name, required, available):
 
 
 def check_ui(fonts):
-    # Check only the current FeatureItem rows and literal createLabel calls.
+    # Check the current FeatureItem rows and literal clock labels.
     code = (UI / "ui.cpp").read_text(encoding="utf-8")
     labels = re.findall(r'^\s*\{"([^"]+)",\s*\w+App::open\}', code, re.M)
     if len(labels) != 6:
@@ -52,6 +52,18 @@ def check_ui(fonts):
         raise SystemExit("Check clock label format in ui.cpp")
     for text, name in calls:
         require_glyphs(name, text, sources[name])
+
+    # 页面文案还包括状态表、格式串和四种木鱼模式，不能只看 createLabel。
+    for page in ("pomodoro_page.cpp", "wooden_fish_page.cpp"):
+        code = (UI / "pages" / page).read_text(encoding="utf-8")
+        for text in re.findall(r'"([^"\n]+)"', code):
+            if re.search(r"[\u4e00-\u9fff]", text) or re.fullmatch(r"(?:Bug )?[+-]\d+", text):
+                require_glyphs(page, re.sub(r"%lu|%s", "", text), fonts["ui_zh_20"])
+    digits = "0123456789"
+    require_glyphs("ui_zh_20", digits, fonts["ui_zh_20"])
+    require_glyphs("clock_digits_48", digits + ":", fonts["clock_digits_48"])
+    counts = battery.with_name("lv_font_montserrat_28.c")
+    require_glyphs(counts.name, digits, glyphs_in(counts.read_text(encoding="utf-8")))
 
 
 def glyphs_in(code):

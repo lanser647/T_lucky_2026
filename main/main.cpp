@@ -28,7 +28,7 @@ extern "C" void app_main(void) {
     return;
   }
 
-  // 3. 接入 RTC，保留文件系统和音频入口，恢复系统时间并启动监控
+  // 3. 接入 RTC 和音效，恢复系统时间并启动监控
   t_lucky::hardware_init();
   t_lucky::file_system_init();
   t_lucky::audio_init();

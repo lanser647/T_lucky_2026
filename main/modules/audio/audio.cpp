@@ -1,6 +1,8 @@
 #include "modules/audio/audio.hpp"
 
+#include "modules/audio/sound_service.hpp"
 #include "modules/log/log.hpp"
+#include "modules/storage/storage_nvs.hpp"
 
 namespace t_lucky {
 namespace {
@@ -10,8 +12,9 @@ constexpr const char *tTag = "TL:Audio";
 }
 
 void audio_init() {
-  // TODO: 初始化音频硬件，创建播放队列和播放任务。
-  TL_LOGI("audio_init reserved, not implemented");
+  if (!SoundService::instance().init(StorageNvs::instance().settings().sound_enabled)) {
+    TL_LOGW("Audio unavailable, continuing silently");
+  }
 }
 
 }

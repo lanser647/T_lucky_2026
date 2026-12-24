@@ -21,7 +21,6 @@ namespace t_lucky {
 namespace {
 
 constexpr uint8_t tStartupBrightnessPercent = 30;
-constexpr int32_t tTapTolerancePx = 16;
 constexpr const char *tTag = "TL:UI";
 
 struct FeatureItem {
@@ -166,40 +165,9 @@ lv_obj_t *createClockPage(lv_indev_t *touch) {
 }
 
 void onFeatureEvent(lv_event_t *event) {
-  // 1. 单触摸设备一次只有一个按压目标，每次按下重新记录起点
-  static lv_point_t start{};
-  static bool cancelled = false;
-  auto *touch = lv_event_get_indev(event);
-  if (!touch) {
-    return;
-  }
-  lv_point_t point;
-  lv_indev_get_point(touch, &point);
-  const auto code = lv_event_get_code(event);
-  if (code == LV_EVENT_PRESSED) {
-    start = point;
-    cancelled = false;
-    return;
-  }
-
-  // 2. 慢拖可能达不到手势速度。离开按钮或偏移过大就取消点击，仍允许继续滑动。
-  if (cancelled) {
-    return;
-  }
-  auto *button = lv_event_get_current_target_obj(event);
-  if (!lv_obj_hit_test(button, &point) || LV_ABS(point.x - start.x) > tTapTolerancePx ||
-      LV_ABS(point.y - start.y) > tTapTolerancePx) {
-    cancelled = true;
-    lv_obj_remove_state(button, LV_STATE_PRESSED);
-    return;
-  }
-
-  // 3. 只有正常松手产生的点击才调用入口
-  if (code == LV_EVENT_CLICKED) {
-    const auto *item = static_cast<const FeatureItem *>(lv_event_get_user_data(event));
-    if (item && item->open) {
-      item->open();
-    }
+  const auto *item = static_cast<const FeatureItem *>(lv_event_get_user_data(event));
+  if (item && item->open) {
+    item->open();
   }
 }
 
@@ -222,10 +190,8 @@ bool createFeatureButton(lv_obj_t *page, FeatureItem &item, int32_t index) {
   }
   lv_obj_center(label);
 
-  // 3. 共用一个回调，任一注册失败由调用方删除整页
-  return lv_obj_add_event_cb(button, onFeatureEvent, LV_EVENT_PRESSED, &item) &&
-         lv_obj_add_event_cb(button, onFeatureEvent, LV_EVENT_PRESSING, &item) &&
-         lv_obj_add_event_cb(button, onFeatureEvent, LV_EVENT_CLICKED, &item);
+  // 3. 过滤滑动和拖离后，再播放点击音并调用对应入口
+  return bindButtonClick(button, onFeatureEvent, &item);
 }
 
 lv_obj_t *createFeaturePage(lv_indev_t *touch) {
