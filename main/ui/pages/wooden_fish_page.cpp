@@ -13,6 +13,7 @@
 #include "ui/assets/fonts/ui_fonts.h"
 #include "ui/assets/images/woodfish_art.h"
 #include "ui/page_widgets.hpp"
+#include "ui/system_controls.hpp"
 
 namespace t_lucky {
 namespace {
@@ -163,14 +164,22 @@ void applyMalletAngle() {
 }
 
 void onMalletTimer(lv_timer_t *timer) {
-  // 1. 按实际帧间隔推进，只刷新发生变化的角度或帧
+  // 1. 覆盖期间直接归位，不在后台逐帧旋转
+  if (!pageVisible()) {
+    view.motion = {};
+    applyMalletAngle();
+    lv_timer_pause(timer);
+    return;
+  }
+
+  // 2. 按实际帧间隔推进，只刷新发生变化的角度或帧
   const auto elapsed_ms = lv_tick_elaps(view.last_ms);
   view.last_ms = lv_tick_get();
   if (view.motion.step(elapsed_ms)) {
     applyMalletAngle();
   }
 
-  // 2. 回到原位后停止周期检查
+  // 3. 回到原位后停止周期检查
   if (!view.motion.isActive()) {
     lv_timer_pause(timer);
   }

@@ -8,6 +8,9 @@ namespace t_lucky {
 esp_err_t ui_init();
 
 // 仅供 LVGL 上下文返回已创建的一级页面。
+void navigateBack(bool home = false);
+void openShortcutApp();
+void refreshHome();
 void showClockPage();
 void showFeaturePage();
 

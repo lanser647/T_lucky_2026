@@ -7,6 +7,7 @@ namespace t_lucky {
 
 class PomodoroPage {
 public:
+  static bool toggleIfOpen();
   static lv_obj_t *create();
   static void refresh(const PomodoroTimer &timer);
 };

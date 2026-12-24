@@ -2,7 +2,6 @@
 // Modified 2026-12-06 for T_lucky_2026 hardware baseline.
 #include "power_service.hpp"
 
-#include <algorithm>
 #include "modules/log/log.hpp"
 #include "esp_system.h"
 
@@ -20,17 +19,18 @@ constexpr uint8_t kRegIrqStatus1 = 0x49;
 constexpr uint8_t kSoftPowerOff = 1u << 0;
 constexpr uint8_t kPkeyShort = 1u << 3;
 constexpr uint8_t kPkeyLong = 1u << 2;
-constexpr uint8_t kPkeyIrqs = kPkeyShort | kPkeyLong;
-constexpr uint8_t kPkeyTimingMask = (3u << 4) | (3u << 2);
-constexpr uint8_t kPkeyLong1500msOff6s = (1u << 4) | (1u << 2);
+constexpr uint8_t kPkeyIrqs = kPkeyShort | kPkeyLong | (1u << 1); // 同时监听按下沿
+constexpr uint8_t kPkeyTimingMask = 3u << 4;
+constexpr uint8_t tPkeyLong1500ms = 1u << 4;
 constexpr uint8_t kRegAdcCtrl = 0x30;
 constexpr uint8_t kAdcVbatEnable = 1u << 0;
-constexpr uint8_t kAdcTemperatureSenseEnable = 1u << 1;
-constexpr uint8_t kAdcVbusEnable = 1u << 2;
-constexpr uint8_t kAdcVsysEnable = 1u << 3;
+constexpr uint8_t tGaugeControl = 0x18;
+constexpr uint8_t tBatteryIrq = 0x48;
+constexpr uint8_t tProtectionIrq = 0x4A;
+constexpr uint8_t tDetection = 0x68;
 constexpr uint8_t kRegVbatH = 0x34;
 constexpr uint8_t kRegBatPercent = 0xA4;
-constexpr int kI2cTimeoutMs = 100;
+constexpr int kI2cTimeoutMs = 12;
 }
 
 PowerService &PowerService::instance()
@@ -74,18 +74,17 @@ bool PowerService::init(i2c_master_bus_handle_t i2c_bus)
 
     // 3. 读取芯片 ID，设备响应后配置电压采样
     uint8_t chip_id = 0;
-    if (regRead(kRegChipId, &chip_id, 1)) {
+    if (regRead(kRegChipId, &chip_id, 1) && chip_id == 0x4A) {
         _battery.pmu_present = true;
+        // 仅补开 VBAT，保留 TS、温度保护及全部充电设置。
         uint8_t adc = 0;
-        if (regRead(kRegAdcCtrl, &adc, 1)) {
-            adc |= kAdcVbatEnable | kAdcVbusEnable | kAdcVsysEnable;
-            adc &= static_cast<uint8_t>(~kAdcTemperatureSenseEnable);
-            regWrite(kRegAdcCtrl, adc);
+        if (!regRead(kRegAdcCtrl, &adc, 1) ||
+            (!(adc & kAdcVbatEnable) && !regWrite(kRegAdcCtrl, adc | kAdcVbatEnable))) {
+            TL_LOGW("VBAT ADC unavailable");
         }
 
         // 4. 首次刷新电池状态，尝试启用电源键
         pollPmu();
-        _power_key_ready = configurePowerKey();
         if (!_power_key_ready) {
             TL_LOGW("Unable to configure AXP2101 PWR key");
         }
@@ -97,7 +96,7 @@ bool PowerService::init(i2c_master_bus_handle_t i2c_bus)
     // 5. 芯片未响应时移除设备并清空句柄
     i2c_master_bus_rm_device(_pmu_dev);
     _pmu_dev = nullptr;
-    TL_LOGW("AXP2101 did not respond at 0x34");
+    TL_LOGW("AXP2101 not verified, ID=0x%02X", unsigned(chip_id));
     return false;
 }
 
@@ -110,28 +109,35 @@ bool PowerService::configurePowerKey()
         return false;
     }
 
-    // 2. 设置长按和关机时长，清除旧事件后启用短按与长按中断
-    const uint8_t new_timing = (timing & ~kPkeyTimingMask) | kPkeyLong1500msOff6s;
+    // 2. 只设置 IRQLEVEL，保留硬件关机时长，清除旧事件后启用短按与长按中断
+    const uint8_t new_timing = (timing & ~kPkeyTimingMask) | tPkeyLong1500ms;
     return (timing == new_timing || regWrite(kRegPkeyTiming, new_timing)) &&
            regWrite(kRegIrqStatus1, kPkeyIrqs) && regWrite(kRegIrqEnable1, enable | kPkeyIrqs);
 }
 
-ButtonPress PowerService::pollPowerKey()
+ButtonPress PowerService::pollPowerKey(bool discard)
 {
     // 1. 读取电源键中断状态
     uint8_t status = 0;
+    if (discard) _key_armed = false;
     if (!_power_key_ready || !regRead(kRegIrqStatus1, &status, 1)) {
+        _key_armed = false;
         return ButtonPress::NONE;
     }
 
     // 2. 筛出并清除本次按键事件
     const uint8_t pending = status & kPkeyIrqs;
     // AXP2101 REG 0x49 clears only the status bits written as 1.
-    if (!pending || !regWrite(kRegIrqStatus1, pending)) {
+    if (!pending) return ButtonPress::NONE;
+    if (!regWrite(kRegIrqStatus1, pending) || discard) {
+        _key_armed = false;
         return ButtonPress::NONE;
     }
 
-    // 3. 同时检测到两种事件时优先返回长按
+    // 3. 只接收本轮按下沿后的首个短按或长按，长按优先
+    if (pending & (1u << 1)) _key_armed = true;
+    if (!_key_armed || !(pending & (kPkeyShort | kPkeyLong))) return ButtonPress::NONE;
+    _key_armed = false;
     return pending & kPkeyLong ? ButtonPress::LONG : ButtonPress::SHORT;
 }
 
@@ -149,40 +155,40 @@ void PowerService::reboot()
 
 void PowerService::pollPmu()
 {
-    // 1. 确认 PMU 在线并读取两个状态寄存器
-    if (!_battery.pmu_present) {
-        return;
+    // 1. 每轮从未知状态开始，通信失败不沿用上次百分比
+    if (!_battery.pmu_present) return;
+    _battery = {};
+    _battery.pmu_present = true;
+    if (!_power_key_ready) {
+        _power_key_ready = configurePowerKey();
+        if (_power_key_ready) TL_LOGI("PWR key ready");
     }
-    uint8_t st[2] = {0, 0};
-    if (!regRead(kRegStatus1, st, 2)) {
-        return;
+    uint8_t st[2]{}, detection = 0;
+    if (!regRead(kRegStatus1, st, 2) || !regRead(tDetection, &detection, 1) || !(detection & 1)) return;
+
+    // 2. 区分 VBUS good、输入限压、热调节和充电完成
+    _battery.valid = true;
+    _battery.battery_connected = st[0] & 0x08;
+    // 温度和电源故障是锁存记录，保守限制高亮，不清其它模块的保护事件。
+    uint8_t thermal = 0, fault = 0;
+    _battery.limited = (st[0] & 0x03) || (st[1] & 0x08) ||
+        !regRead(tBatteryIrq, &thermal, 1) || (thermal & 0x0F) ||
+        !regRead(tProtectionIrq, &fault, 1) || (fault & 0x47);
+    _battery.vbus_in = (st[0] & 0x20) && !(st[1] & 0x08);
+    if (!_battery.battery_connected) return;
+    _battery.full = _battery.vbus_in && (st[1] & 7) == 4;
+    _battery.charging = _battery.vbus_in && !_battery.full && (st[1] & 0x60) == 0x20;
+
+    // 3. 电量计和电压各自判断可用性。高六位在先，每 LSB 为 1 mV。
+    uint8_t gauge = 0, pct = 0, adc = 0, raw[2]{};
+    if (regRead(tGaugeControl, &gauge, 1) && (gauge & 8) &&
+        regRead(kRegBatPercent, &pct, 1) && pct <= 100) {
+        _battery.percent = pct;
     }
-
-    // 2. 解析并缓存外部供电、电池连接和充电状态
-    const bool vbus_good = (st[0] & (1u << 5)) != 0;
-    const bool bat_conn = (st[0] & (1u << 3)) != 0;
-    const bool chg = ((st[1] >> 5) == 0x01);
-    const bool vbus_in = ((st[1] & (1u << 3)) == 0) && vbus_good;
-
-    _battery.battery_connected = bat_conn;
-    _battery.vbus_in = vbus_in;
-    _battery.charging = chg;
-
-    // 3. 有电池时读取电量和电压，无电池时填入占位值
-    if (bat_conn) {
-        uint8_t pct = 0;
-        if (regRead(kRegBatPercent, &pct, 1)) {
-            _battery.percent = std::clamp<int>(pct, 0, 100);
-        }
-        uint8_t vraw[2] = {0, 0};
-        if (regRead(kRegVbatH, vraw, 2)) {
-            _battery.batt_mv = static_cast<uint16_t>(((vraw[0] & 0x1Fu) << 8) | vraw[1]);
-        }
-    } else {
-        _battery.percent = 100;
-        _battery.batt_mv = 0;
+    if (regRead(kRegAdcCtrl, &adc, 1) && (adc & kAdcVbatEnable) && regRead(kRegVbatH, raw, 2)) {
+        const unsigned mv = ((raw[0] & 0x3Fu) << 8) | raw[1];
+        if (mv && mv <= 5000) _battery.batt_mv = mv;
     }
 }
-
 
 }

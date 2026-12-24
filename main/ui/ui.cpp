@@ -1,8 +1,5 @@
 #include "ui/ui.hpp"
 
-#include <cstdio>
-#include <cstring>
-
 #include "apps/alarm/alarm_app.hpp"
 #include "apps/game_2048/game_2048_app.hpp"
 #include "apps/pomodoro/pomodoro_app.hpp"
@@ -12,7 +9,12 @@
 #include "esp_lv_adapter.h"
 #include "modules/display/display.hpp"
 #include "modules/log/log.hpp"
-#include "modules/time/time_service.hpp"
+#include "modules/display/screen_manager.hpp"
+#include "ui/pages/clock_page.hpp"
+#include "ui/pages/settings_page.hpp"
+#include "ui/pages/time_sync_page.hpp"
+#include "ui/pages/alarm_edit_page.hpp"
+#include "ui/system_controls.hpp"
 #include "platform/display/display_service.hpp"
 #include "ui/assets/fonts/ui_fonts.h"
 #include "ui/page_widgets.hpp"
@@ -21,7 +23,6 @@
 namespace t_lucky {
 namespace {
 
-constexpr uint8_t tStartupBrightnessPercent = 30;
 constexpr const char *tTag = "TL:UI";
 
 struct FeatureItem {
@@ -42,35 +43,8 @@ FeatureItem features[] = {
 // 页 0 为时钟，页 1 为功能入口，切页时复用这两个页面。
 lv_obj_t *pages[2]{};
 
-struct ClockView {
-  lv_obj_t *time;
-  lv_obj_t *date;
-  lv_timer_t *timer;
-};
-
-ClockView clock_view{};
+lv_timer_t *clock_timer = nullptr;
 bool use_clock_for_reminders = false;
-
-void refreshClock() {
-  // 1. 从同一份系统时间快照生成时分和日期
-  static constexpr const char *tWeekdays[] = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"};
-  const auto now = TimeService::instance().now();
-  char time[16] = "--:--";
-  char date[48] = "--月--日 · 周--";
-  if (now.valid) {
-    std::snprintf(time, sizeof(time), "%02u:%02u", uint8_t(now.hour), uint8_t(now.minute));
-    std::snprintf(date, sizeof(date), "%u月%u日 · %s", uint8_t(now.month), uint8_t(now.day),
-                  tWeekdays[now.weekday]);
-  }
-
-  // 2. 仅复制变化的文本，局部缓冲区不交给 LVGL 长期持有
-  if (std::strcmp(lv_label_get_text(clock_view.time), time) != 0) {
-    lv_label_set_text(clock_view.time, time);
-  }
-  if (std::strcmp(lv_label_get_text(clock_view.date), date) != 0) {
-    lv_label_set_text(clock_view.date, date);
-  }
-}
 
 void onClockTimer(lv_timer_t *) {
   // 1. 仅在独立检查创建失败时兼顾跨页提醒
@@ -79,7 +53,7 @@ void onClockTimer(lv_timer_t *) {
   }
 
   // 2. 首页可见时更新时钟
-  if (lv_display_get_screen_active(lv_obj_get_display(pages[0])) == pages[0]) {
+  if (pageVisible() && lv_display_get_screen_active(lv_obj_get_display(pages[0])) == pages[0]) {
     refreshClock();
   }
 }
@@ -110,7 +84,7 @@ void onPageGesture(lv_event_t *event) {
   } else if (next) {
     TL_LOGI("Switch page: Clock -> Features");
     if (!use_clock_for_reminders) {
-      lv_timer_pause(clock_view.timer);
+      lv_timer_pause(clock_timer);
     }
     lv_screen_load(next);
   }
@@ -141,38 +115,12 @@ lv_obj_t *createClockPage(lv_indev_t *touch) {
     return nullptr;
   }
 
-  // 2. 创建圆角卡片并居中
-  auto *card = lv_obj_create(page);
-  if (!card) {
+  // 2. 创建时钟卡片和唯一的刷新定时器
+  if (createClockCard(page)) clock_timer = lv_timer_create(onClockTimer, 1000, nullptr);
+  if (!clock_timer) {
     lv_obj_delete(page);
     return nullptr;
   }
-
-  styleSurface(card, tClockCardColor, 30);
-  lv_obj_set_size(card, 336, 176);
-  lv_obj_center(card);
-
-  // 3. 创建时间、日期和电量占位文字
-  auto *time = createLabel(card, "--:--", &clock_digits_48, tTextColor);
-  auto *date = createLabel(card, "--月--日 · 周--", &ui_zh_20, tAccentColor);
-  auto *battery = createLabel(page, "--%", &lv_font_montserrat_18, tAccentColor);
-  if (!time || !date || !battery) {
-    lv_obj_delete(page);
-    return nullptr;
-  }
-
-  // 4. 将时间和日期放在卡片内，电量放在屏幕右上角
-  lv_obj_align(time, LV_ALIGN_CENTER, 0, -16);
-  lv_obj_align(date, LV_ALIGN_CENTER, 0, 25);
-  lv_obj_align(battery, LV_ALIGN_TOP_RIGHT, -56, 32);
-
-  // 5. 每次启动只注册一次时钟定时器
-  auto *timer = lv_timer_create(onClockTimer, 1000, nullptr);
-  if (!timer) {
-    lv_obj_delete(page);
-    return nullptr;
-  }
-  clock_view = {time, date, timer};
   return page;
 }
 
@@ -238,9 +186,9 @@ lv_obj_t *createFeaturePage(lv_indev_t *touch) {
 
 void deletePages() {
   // 1. 释放定时器并清空借用的控件指针
-  if (clock_view.timer) {
-    lv_timer_delete(clock_view.timer);
-    clock_view = {};
+  if (clock_timer) {
+    lv_timer_delete(clock_timer);
+    clock_timer = nullptr;
   }
 
   // 2. 释放已创建的屏幕
@@ -277,7 +225,7 @@ esp_err_t startUiLocked(lv_display_t *display, lv_indev_t *touch) {
   lv_refr_now(display);
 
   // 5. 设置亮度后开屏，开屏失败则恢复原页面并清理新页面
-  setDisplayBrightness(tStartupBrightnessPercent);
+  applyBrightness(true);
   const auto result = setDisplayPower(true);
   if (result != ESP_OK) {
     lv_screen_load(previous_screen);
@@ -288,16 +236,38 @@ esp_err_t startUiLocked(lv_display_t *display, lv_indev_t *touch) {
 
 }
 
+void navigateBack(bool home) {
+  // 1. 扫码必须等网络清理结束，普通返回只取消当前子页
+  auto *current = lv_display_get_screen_active(getDisplayHandles().display);
+  if (current == pages[0] || TimeSyncPage::leave(home)) return;
+  if (!home && (AlarmEditPage::cancel() || SettingsPage::back())) return;
+
+  // 2. 先加载目标，随后删除独立屏，统一触发应用的退出回调
+  if (home || current == pages[1]) showClockPage();
+  else showFeaturePage();
+  if (current != pages[1]) lv_obj_delete(current);
+}
+
+void openShortcutApp() {
+  auto *current = lv_display_get_screen_active(getDisplayHandles().display);
+  if (current == pages[0] || current == pages[1]) PomodoroApp::open();
+}
+
+void refreshHome() {
+  if (lv_display_get_screen_active(getDisplayHandles().display) == pages[0]) refreshClock();
+}
+
 void showClockPage() {
   // 1. 首帧和重新入场都立即核对时间
   refreshClock();
 
   // 2. 复用主页和定时器
   lv_screen_load(pages[0]);
-  lv_timer_resume(clock_view.timer);
+  lv_timer_resume(clock_timer);
 }
 
 void showFeaturePage() {
+  if (!use_clock_for_reminders) lv_timer_pause(clock_timer);
   lv_screen_load(pages[1]);
 }
 
@@ -319,6 +289,7 @@ esp_err_t ui_init() {
   if (result == ESP_OK) {
     // 内存不足时借用已有的 1 s 时钟检查，降级后离页也保持检查。
     use_clock_for_reminders = !reminder_init(handles.display, handles.touch);
+    if (!controls_init()) TL_LOGE("System controls unavailable");
   }
   esp_lv_adapter_unlock();
   return result;

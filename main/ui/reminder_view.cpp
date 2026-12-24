@@ -1,4 +1,6 @@
 #include "ui/reminder_view.hpp"
+#include "modules/power/power_manager.hpp"
+#include "ui/system_controls.hpp"
 
 #include <cstdio>
 
@@ -37,12 +39,14 @@ void removeLayer() {
   }
 
   // 2. 只删除顶层子树，不切换或借用底层页面
+  const bool was_visible = view.layer || view.error;
   if (view.layer) {
     lv_obj_delete(view.layer);
     view.layer = nullptr;
     view.digits = nullptr;
   }
   view.error = false;
+  if (was_visible) resumePage();
 }
 
 void stopRing(bool automatic) {
@@ -99,7 +103,14 @@ void onCheck(lv_timer_t *) {
 
 }
 
+bool hasReminder() { return view.stop_us || view.countdown; }
+
+void dismissReminder() {
+  if (hasReminder()) onDismiss(nullptr);
+}
+
 void checkReminders() {
+  if (powerStage() != PowerStage::Idle) return;
   // 1. 先收取闹钟，保留尚未确认的倒计时，连续两次闹钟重新计算静音期限
   const auto now = esp_timer_get_time();
   if (AlarmService::instance().takeRing()) {
@@ -123,6 +134,7 @@ void checkReminders() {
     if (lv_indev_get_state(view.touch) == LV_INDEV_STATE_PRESSED) {
       lv_indev_wait_release(view.touch);
     }
+    prepareReminder();
     if (!createLayer(alarm)) {
       if (!view.error) {
         TL_LOGE("Create reminder layer failed");

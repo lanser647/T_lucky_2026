@@ -115,6 +115,12 @@ bool createEditor(bool add) {
 
 }
 
+bool AlarmEditPage::cancel() {
+  if (!editor.layer) return false;
+  onCancel(nullptr);
+  return true;
+}
+
 bool AlarmEditPage::open(lv_obj_t *parent, unsigned index, const Alarm &alarm, bool add) {
   // 1. 复制配置，底层列表和滚动位置不变
   if (editor.layer) {

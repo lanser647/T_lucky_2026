@@ -101,6 +101,7 @@ bool ClockService::readRtc(DateTime &out)
 {
     // 1. 从 Control_1 连读到年份，日历字段在同一笔事务中取出
     out = {};
+    last_valid_ = false;
     if (!_rtc_dev) {
         return false;
     }
@@ -143,6 +144,7 @@ bool ClockService::readRtc(DateTime &out)
     // 4. 读数有效时按日期重新计算星期
     if (out.valid) {
         out.weekday = computeWeekday(out.year, out.month, out.day);
+        last_valid_ = true;
     }
     return true;
 }

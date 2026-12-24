@@ -281,6 +281,13 @@ TickType_t AlarmService::schedule(uint32_t events) {
   return wait_s * tTicksPerSecond;
 }
 
+void AlarmService::preparePowerOff(bool pause) {
+  if (pause) parked_ = false;
+  pause_ = pause;
+  if (task_) xTaskNotify(task_, tConfigChanged, eSetBits);
+  else parked_ = pause;
+}
+
 void AlarmService::alarmTask(void *context) {
   auto &service = *static_cast<AlarmService *>(context);
   uint32_t events = 0;
@@ -290,6 +297,13 @@ void AlarmService::alarmTask(void *context) {
     // 1. 通知位可以合并，配置始终以共享快照为准
     events = 0;
     xTaskNotifyWait(0, UINT32_MAX, &events, wait);
+    if (service.pause_) {
+      // 持久化完成后才应答，暂停期间不取 RTC 锁。恢复通知会重新核对 AF。
+      service.parked_ = service.persist();
+      wait = service.parked_ ? portMAX_DELAY : pdMS_TO_TICKS(500);
+      continue;
+    }
+    service.parked_ = false;
     if (!input_ready) {
       input_ready = ClockService::instance().setupAlarmInput(onInterrupt, xTaskGetCurrentTaskHandle());
     }

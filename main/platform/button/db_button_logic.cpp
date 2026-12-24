@@ -17,6 +17,14 @@ ButtonPress ButtonLogic::update(bool pressed, uint64_t now_ms)
         _raw_changed_ms = now_ms;
     }
 
+    // 启动或切换覆盖层后，等旧按压稳定释放才接受下一次。
+    if (_waiting) {
+        if (!pressed && now_ms - _raw_changed_ms >= kDebounceMs) {
+            *this = {};
+        }
+        return ButtonPress::NONE;
+    }
+
     // 2. 消抖后确认按下，从原始变化时刻开始计时
     const bool stable_transition = _raw_pressed != _stable_pressed && now_ms - _raw_changed_ms >= kDebounceMs;
     if (stable_transition && _raw_pressed) {

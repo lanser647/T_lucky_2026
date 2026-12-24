@@ -24,6 +24,8 @@ public:
   bool save(unsigned index, Alarm alarm);
   bool enable(unsigned index, bool enabled);
   bool remove(unsigned index);
+  void preparePowerOff(bool pause);
+  bool isParked() const { return parked_; }
   bool takeRing() { return ring_pending_.exchange(false); }
 
 private:
@@ -42,6 +44,8 @@ private:
   bool dirty_ = false;
   bool saved_ = true;
   uint32_t edited_at_ = 0;
+  std::atomic<bool> pause_{false};
+  std::atomic<bool> parked_{false};
   std::atomic<bool> ready_{false};
   std::atomic<bool> ring_pending_{false};
   TaskHandle_t task_ = nullptr;

@@ -12,7 +12,11 @@ class SoundService {
 public:
   static SoundService &instance();
   // 仅从启动任务初始化。启动完成后 LVGL 是唯一的请求生产者。
-  bool init(bool enabled);
+  bool init(bool enabled, uint8_t volume = 30);
+  bool isReady() const { return ready_; }
+  void setVolume(uint8_t volume);
+  void preparePowerOff(bool pause);
+  bool isQuiet() const { return quiet_; }
   bool play(SoundEffect effect);
   bool startAlarm();
   void stopAlarm();
@@ -34,6 +38,11 @@ private:
   std::atomic<bool> ringing_{false};
   std::atomic<bool> countdown_{false};
   std::atomic<bool> focus_{false};
+  std::atomic<uint8_t> volume_{30};
+  std::atomic<bool> pause_{false};
+  std::atomic<bool> quiet_{true};
+  uint8_t applied_ = 30;  // 交接后仅 audio_play 使用
+  bool applyVolume();
   int16_t pcm_[256 * 2]{};
 };
 

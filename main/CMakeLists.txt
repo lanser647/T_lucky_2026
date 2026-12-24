@@ -7,6 +7,12 @@ SRCS
     "modules/storage/storage_nvs.cpp"
     "modules/display/display.cpp"
     "modules/hardware/hardware.cpp"
+    "modules/button/button_service.cpp"
+    "modules/power/power_manager.cpp"
+    "modules/display/screen_manager.cpp"
+    "ui/system_controls.cpp"
+    "ui/pages/clock_page.cpp"
+    "ui/pages/about_page.cpp"
     "modules/file_system/file_system.cpp"
     "modules/audio/audio.cpp"
     "modules/audio/sound_effects.cpp"
@@ -66,6 +72,8 @@ SRCS
     esp_lcd
     esp_timer
     esp_system
+    spi_flash
+    esp_psram
     nvs_flash
     log
     esp_wifi

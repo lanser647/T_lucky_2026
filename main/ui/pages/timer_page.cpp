@@ -229,6 +229,22 @@ void updateDigits(lv_obj_t *label, unsigned seconds) {
 
 }
 
+void TimerPage::setVisible(bool visible) {
+  if (!view.refresh) return;
+  if (!visible) {
+    lv_timer_pause(view.refresh);
+  } else {
+    view.painted = false;
+    TimerApp::refresh();
+  }
+}
+
+bool TimerPage::toggleIfOpen() {
+  if (!view.screen) return false;
+  onToggle(nullptr);
+  return true;
+}
+
 lv_obj_t *TimerPage::create(uint32_t seconds) {
   // 1. 页面独占显示定时器
   if (view.screen) {

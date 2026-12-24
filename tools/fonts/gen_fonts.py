@@ -47,19 +47,22 @@ def check_ui(fonts):
     battery = UI.parents[1] / "components/lvgl__lvgl/src/font/lv_font_montserrat_18.c"
     builtin = glyphs_in(battery.read_text(encoding="utf-8"))
     sources = {**fonts, "lv_font_montserrat_18": builtin}
-    calls = re.findall(r'^\s*auto \*\w+ = createLabel\(\w+,\s*"([^"]+)",\s*&(\w+)', code, re.M)
-    if len(calls) != 3:
-        raise SystemExit("Check clock label format in ui.cpp")
+    code = (UI / "pages/clock_page.cpp").read_text(encoding="utf-8")
+    calls = re.findall(r'^\s*view\.\w+ = createLabel\(\w+,\s*"([^"]*)",\s*&(\w+)', code, re.M)
+    if len(calls) != 4:
+        raise SystemExit("Check clock label format in clock_page.cpp")
     for text, name in calls:
         require_glyphs(name, text, sources[name])
 
     # 页面文案还包括状态表、格式串和四种木鱼模式，不能只看 createLabel。
     for page in ("pomodoro_page.cpp", "wooden_fish_page.cpp", "game_2048_page.cpp", "timer_page.cpp",
-                 "alarm_page.cpp", "alarm_edit_page.cpp", "../reminder_view.cpp"):
+                 "alarm_page.cpp", "alarm_edit_page.cpp", "../reminder_view.cpp", "settings_page.cpp", "about_page.cpp",
+                 "clock_page.cpp", "../system_controls.cpp", "../../modules/power/power_manager.cpp"):
         code = (UI / "pages" / page).read_text(encoding="utf-8")
         for text in re.findall(r'"([^"\n]+)"', code):
             if re.search(r"[\u4e00-\u9fff]", text) or re.fullmatch(r"(?:Bug )?[+-]\d+", text):
-                require_glyphs(page, re.sub(r"%lu|%s|%u", "", text), fonts["ui_zh_20"])
+                require_glyphs(page, re.sub(r"%lu|%[0-9.]*[csudf]|\\n", "", text), fonts["ui_zh_20"])
+    require_glyphs("ui_zh_20", "XYZ m/s² °/s ℃ USB mV Flash PSRAM MB", fonts["ui_zh_20"])
     digits = "0123456789"
     require_glyphs("ui_zh_20", digits, fonts["ui_zh_20"])
     for size in (36, 48, 76):

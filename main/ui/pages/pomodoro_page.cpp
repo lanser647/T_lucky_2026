@@ -137,6 +137,12 @@ void updateText(lv_obj_t *label, const char *text) {
 
 }
 
+bool PomodoroPage::toggleIfOpen() {
+  if (!view.screen) return false;
+  onToggleClicked(nullptr);
+  return true;
+}
+
 lv_obj_t *PomodoroPage::create() {
   // 1. 防止重复打开时覆盖仍在使用的控件
   if (view.screen) {

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <mutex>
+#include <atomic>
 
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
@@ -20,6 +21,7 @@ public:
   bool init(i2c_master_bus_handle_t bus);
   // 返回值表示通信是否成功，时间是否可信另看 out.valid。
   bool readRtc(DateTime &out);
+  bool lastReadValid() const { return last_valid_; }
   // 校验日期时间后写入 RTC，星期由日期重新计算。
   bool writeRtc(const DateTime &value);
   static int daysInMonth(int year, int month);
@@ -36,6 +38,7 @@ private:
   bool readControl(uint8_t &control);
   bool writeControl(uint8_t control);
   bool writeMatches(const DateTime *target);
+  std::atomic<bool> last_valid_{false};
   std::mutex transaction_mutex_;
   ClockService() = default;
   i2c_master_bus_handle_t _rtc_bus = nullptr; // 借用 BSP 常驻总线，校时或闹钟恢复时重试挂载

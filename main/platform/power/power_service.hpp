@@ -5,13 +5,8 @@
 #include <cstddef>
 #include "driver/i2c_master.h"
 #include "platform/button/db_button_logic.hpp"
+#include "battery_status.hpp"
 namespace t_lucky {
-// 最近一次轮询的电池状态，使用电量前需检查电池是否连接。
-struct BatteryStatus {
-  bool pmu_present = false, battery_connected = false, vbus_in = false, charging = false;
-  int percent = 100;
-  uint16_t batt_mv = 0;
-};
 // Call serially from one hardware task; polling refreshes the cached snapshot.
 class PowerService {
 public:
@@ -19,7 +14,7 @@ public:
   bool init(i2c_master_bus_handle_t bus);
   void pollPmu();
   // 读取并清除 PMU 锁存的电源键事件。
-  ButtonPress pollPowerKey();
+  ButtonPress pollPowerKey(bool discard = false);
   // 向 PMU 提交关机请求。
   bool powerOff();
   [[noreturn]] void reboot();
@@ -31,6 +26,7 @@ private:
   bool regWrite(uint8_t reg, uint8_t value);
   i2c_master_dev_handle_t _pmu_dev = nullptr;
   BatteryStatus _battery{};
+  bool _key_armed = false;
   bool _power_key_ready = false;
 };
 }

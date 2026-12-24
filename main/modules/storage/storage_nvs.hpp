@@ -11,11 +11,27 @@ struct Settings {
   uint8_t focus_minutes = 25;
   uint8_t fish_mode = 0;
   bool sound_enabled = true;
+  uint8_t brightness = 30;
+  uint8_t volume = 30;
+  bool keep_awake = false;
+  uint16_t timeout_s = 60;
 };
+
+constexpr uint16_t tScreenTimeouts[] = {15, 30, 60, 180, 300, 600, 0};
+
+inline Settings validated(Settings settings) {
+  if (settings.brightness < 10 || settings.brightness > 100) settings.brightness = 30;
+  if (settings.volume > 100) settings.volume = 30;
+  for (auto seconds : tScreenTimeouts) {
+    if (settings.timeout_s == seconds) return settings;
+  }
+  settings.timeout_s = 60;
+  return settings;
+}
 
 enum class RecordStatus { Missing, Loaded, Invalid, Error };
 
-// main 加载一次，之后只在 LVGL 上下文读写。update 只改 RAM，save 提交变化。
+// main 加载一次，LVGL 持有当前值。关机时硬件任务只提交冻结副本。
 class StorageNvs {
 public:
   static StorageNvs &instance();
@@ -23,6 +39,10 @@ public:
   Settings settings() const { return current_; }
   void update(Settings settings);
   void save();
+  // 关机时 LVGL 暂停提交，硬件任务只写副本，恢复时由 LVGL 收回结果。
+  void freeze();
+  bool flushFrozen();
+  void thaw();
 
   // 独立记录按键分配唯一写者，各次打开自己的 NVS 句柄，不接触 settings 和 LVGL。
   RecordStatus readRecord(const char *key, void *data, size_t size) const;
@@ -33,8 +53,14 @@ private:
 
   Settings current_{};
   Settings saved_{};
+  Settings frozen_{};
+  uint16_t frozen_mask_ = 0;
+  bool frozen_ok_ = false;
+  bool paused_ = false;
+  uint16_t pendingMask() const;
+  bool commit(const Settings &values, uint16_t pending) const;
   bool available_ = false;
-  uint8_t retry_mask_ = 0;
+  uint16_t retry_mask_ = 0;
   bool save_on_exit_only_ = false;
 };
 

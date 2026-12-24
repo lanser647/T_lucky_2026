@@ -11,6 +11,7 @@ public:
   static void undo();
   static void restart();
   static void close();
+  static bool flush();
 };
 
 }

@@ -21,6 +21,7 @@ ButtonPress ButtonInput::sample(ButtonId id, uint64_t now_ms) {
 
   // 2. 按低电平有效读取指定按键，更新各自的消抖状态
   if (id == ButtonId::Boot) return boot_.update(gpio_get_level(GPIO_NUM_0) == 0, now_ms);
-  return key_.update(gpio_get_level(GPIO_NUM_18) == 0, now_ms);
+  if (id == ButtonId::Key) return key_.update(gpio_get_level(GPIO_NUM_18) == 0, now_ms);
+  return ButtonPress::NONE;  // PWR 归 PMU 管理
 }
 }

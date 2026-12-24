@@ -12,7 +12,8 @@ constexpr const char *tTag = "TL:Audio";
 }
 
 void audio_init() {
-  if (!SoundService::instance().init(StorageNvs::instance().settings().sound_enabled)) {
+  const auto settings = StorageNvs::instance().settings();
+  if (!SoundService::instance().init(settings.sound_enabled, settings.volume)) {
     TL_LOGW("Audio unavailable, continuing silently");
   }
 }

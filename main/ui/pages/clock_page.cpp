@@ -1,0 +1,145 @@
+#include "ui/pages/clock_page.hpp"
+
+#include <cstdio>
+#include "modules/log/log.hpp"
+#include "modules/power/power_manager.hpp"
+#include "modules/time/time_service.hpp"
+#include "ui/assets/fonts/ui_fonts.h"
+#include "ui/page_widgets.hpp"
+
+namespace t_lucky {
+namespace {
+constexpr const char *tTag = "TL:Clock";
+
+struct ClockView {
+  lv_obj_t *time;
+  lv_obj_t *date;
+  lv_obj_t *body;
+  lv_obj_t *tip;
+  lv_obj_t *fill;
+  lv_obj_t *indicator;
+  lv_obj_t *charge;
+  lv_obj_t *usb;
+  lv_obj_t *percent;
+  BatteryIcon icon;
+  int value;
+};
+ClockView view{};
+
+void onShore(lv_event_t *) {
+  TL_LOGI("Shore clock entry clicked");
+}
+
+lv_obj_t *shape(lv_obj_t *parent, int width, int height, int radius, uint32_t color) {
+  auto *obj = lv_obj_create(parent);
+  if (!obj) return nullptr;
+  styleSurface(obj, color, radius);
+  lv_obj_set_size(obj, width, height);
+  lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+  return obj;
+}
+
+void refreshBattery() {
+  // 1. 电量未知时不参与宽度计算，不把无电池当成满电
+  const auto status = batterySnapshot();
+  const auto icon = batteryIcon(status);
+  if (view.icon == icon && view.value == status.percent) return;
+  view.icon = icon;
+  view.value = status.percent;
+  const bool usb = icon == BatteryIcon::Usb;
+  const bool charging = icon == BatteryIcon::Charging;
+  const bool known = !usb && icon != BatteryIcon::Unknown;
+  const uint32_t colors[] = {0xBDAEB1, 0xAC7D88, 0xD86672, 0xD69B69, 0xAC7D88, 0x80A792};
+  const auto color = lv_color_hex(colors[unsigned(icon)]);
+
+  // 2. 图标和文本按总宽度居中，端子独立绘制
+  lv_obj_set_flag(view.indicator, LV_OBJ_FLAG_HIDDEN, usb);
+  lv_obj_set_style_border_color(view.body, color, 0);
+  lv_obj_set_style_bg_color(view.tip, color, 0);
+  lv_obj_set_style_bg_color(view.fill, color, 0);
+  lv_obj_set_flag(view.fill, LV_OBJ_FLAG_HIDDEN, !known || !status.percent);
+  if (known) lv_obj_set_width(view.fill, LV_MAX(1, (24 * status.percent + 50) / 100));
+  lv_obj_set_flag(view.charge, LV_OBJ_FLAG_HIDDEN, !charging);
+  lv_obj_set_flag(view.usb, LV_OBJ_FLAG_HIDDEN, !usb);
+  if (usb) lv_obj_set_style_text_color(view.usb, color, 0);
+  lv_obj_set_style_text_font(view.percent, usb ? &ui_zh_20 : &lv_font_montserrat_18, 0);
+  if (usb) setLabelText(view.percent, "USB供电");
+  else if (!known) setLabelText(view.percent, "--%");
+  else lv_label_set_text_fmt(view.percent, "%d%%", status.percent);
+}
+
+bool createBattery(lv_obj_t *card) {
+  // 1. 只让可见图标参与横向排列
+  auto *row = shape(card, 230, 38, 0, tClockCardColor);
+  if (!row) return false;
+  lv_obj_align(row, LV_ALIGN_CENTER, 0, 66);
+  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(row, 8, 0);
+  view.indicator = shape(row, 34, 16, 0, tClockCardColor);
+  view.usb = createLabel(row, "", &lv_font_montserrat_18, tAccentColor);
+  view.percent = createLabel(row, "--%", &lv_font_montserrat_18, tAccentColor);
+  if (!view.indicator || !view.usb || !view.percent) return false;
+  lv_label_set_text_static(view.usb, LV_SYMBOL_USB);
+
+  // 2. 圆角外框扣除两侧边框和 1 px 留白，内部 24 × 10
+  view.body = shape(view.indicator, 30, 16, 5, tClockCardColor);
+  view.tip = shape(view.indicator, 3, 7, 2, tAccentColor);
+  if (!view.body || !view.tip) return false;
+  lv_obj_set_style_border_width(view.body, 2, 0);
+  lv_obj_align(view.tip, LV_ALIGN_RIGHT_MID, 0, 0);
+  view.fill = shape(view.body, 24, 10, 2, tAccentColor);
+  if (!view.fill) return false;
+  lv_obj_align(view.fill, LV_ALIGN_LEFT_MID, 1, 0);
+
+  // 3. 闪电覆盖填充，向左偏移 2 px 对准 30 px 宽的主体中心
+  view.charge = createLabel(view.indicator, LV_SYMBOL_CHARGE, &lv_font_montserrat_12, 0x123D32);
+  if (!view.charge) return false;
+  lv_obj_align(view.charge, LV_ALIGN_CENTER, -2, 0);
+  view.value = -2;
+  return true;
+}
+}
+
+bool createClockCard(lv_obj_t *page) {
+  // 1. 主页三层信息
+  auto *card = shape(page, 384, 248, 36, tClockCardColor);
+  if (!card) return false;
+  lv_obj_align(card, LV_ALIGN_CENTER, 0, 14);
+  view.time = createLabel(card, "--:--", &clock_digits_76, tTextColor);
+  view.date = createLabel(card, "--月--日 · 周--", &ui_zh_20, tAccentColor);
+  if (!view.time || !view.date || !createBattery(card)) return false;
+  lv_obj_align(view.time, LV_ALIGN_CENTER, 0, -43);
+  lv_obj_align(view.date, LV_ALIGN_CENTER, 0, 19);
+
+  // 2. 红点与触摸区域分离，滑动手势交给一级屏
+  auto *entry = lv_button_create(page);
+  if (!entry) return false;
+  styleSurface(entry, tBackgroundColor, 0);
+  lv_obj_set_size(entry, 64, 64);
+  lv_obj_set_pos(entry, 378, 28);
+  lv_obj_add_flag(entry, LV_OBJ_FLAG_GESTURE_BUBBLE);
+  auto *dot = shape(entry, 44, 44, 22, 0xED3035);
+  if (!dot || !bindButtonClick(entry, onShore)) return false;
+  lv_obj_center(dot);
+  return true;
+}
+
+void refreshClock() {
+  // 1. 只读系统时间，不在 UI 发起总线访问
+  static constexpr const char *tWeekdays[] = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"};
+  const auto now = TimeService::instance().now();
+  char time[16] = "--:--";
+  char date[48] = "--月--日 · 周--";
+  if (now.valid) {
+    std::snprintf(time, sizeof(time), "%02u:%02u", uint8_t(now.hour), uint8_t(now.minute));
+    std::snprintf(date, sizeof(date), "%u月%u日 · %s", uint8_t(now.month), uint8_t(now.day),
+                  tWeekdays[now.weekday]);
+  }
+
+  // 2. 有变化才重绘
+  setLabelText(view.time, time);
+  setLabelText(view.date, date);
+  refreshBattery();
+}
+}

@@ -11,7 +11,7 @@ namespace t_lucky {
 lv_display_t *startDisplay(lv_indev_t *&touch_input);
 
 /** Send the brightness command after any queued panel pixel transfers finish. */
-void setDisplayBrightness(uint8_t percent);
+bool setDisplayBrightness(uint8_t percent);
 // 开屏时先唤醒面板，关屏时先等待像素传输结束。
 esp_err_t setDisplayPower(bool on);
 

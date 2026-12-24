@@ -234,11 +234,13 @@ esp_err_t writeDisplayBrightness(uint8_t percent)
 }
 }
 
-void setDisplayBrightness(uint8_t percent)
+bool setDisplayBrightness(uint8_t percent)
 {
     if (writeDisplayBrightness(percent) != ESP_OK) {
         TL_LOGW("Unable to set panel brightness to %u%%", unsigned(percent));
+        return false;
     }
+    return true;
 }
 
 esp_err_t setDisplayPower(bool on)

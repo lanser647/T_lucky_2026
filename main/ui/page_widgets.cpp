@@ -14,10 +14,8 @@ namespace {
 
 constexpr int32_t tTapTolerancePx = 16;
 
-void onBackClicked(lv_event_t *event) {
-  auto *screen = lv_obj_get_screen(lv_event_get_current_target_obj(event));
-  showFeaturePage();
-  lv_obj_delete(screen);
+void onBackClicked(lv_event_t *) {
+  navigateBack();
 }
 
 void onButtonEvent(lv_event_t *event) {
@@ -88,6 +86,35 @@ lv_obj_t *createAppScreen(const char *title, lv_event_cb_t on_delete) {
   lv_obj_set_pos(back, 24, 24);
   lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, 48 - ui_zh_20.line_height / 2);
   return screen;
+}
+
+lv_obj_t *createScrollList(lv_obj_t *parent) {
+  // 1. 标题栏留在滚动区域外
+  auto *list = lv_obj_create(parent);
+  if (!list) return nullptr;
+  styleSurface(list, tBackgroundColor, 0);
+  lv_obj_set_pos(list, 24, 86);
+  lv_obj_set_size(list, 432, 386);
+
+  // 2. 只接受纵向滚动，保留惯性和边界回弹
+  lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLL_MOMENTUM);
+  lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLL_ELASTIC);
+  lv_obj_set_scroll_dir(list, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ACTIVE);
+  lv_obj_set_style_bg_color(list, lv_color_hex(tButtonPressedColor), LV_PART_SCROLLBAR);
+  lv_obj_set_style_bg_opa(list, LV_OPA_70, LV_PART_SCROLLBAR);
+  lv_obj_set_style_width(list, 3, LV_PART_SCROLLBAR);
+  return list;
+}
+
+lv_obj_t *createCard(lv_obj_t *parent, int y, int height) {
+  auto *card = lv_obj_create(parent);
+  if (!card) return nullptr;
+  styleSurface(card, tClockCardColor, 22);
+  lv_obj_set_size(card, 420, height);
+  lv_obj_align(card, LV_ALIGN_TOP_MID, 0, y);
+  return card;
 }
 
 void styleSurface(lv_obj_t *object, uint32_t color, int32_t radius) {

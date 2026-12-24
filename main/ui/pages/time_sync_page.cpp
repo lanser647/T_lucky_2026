@@ -30,14 +30,14 @@ struct SyncView {
   State displayed;
   uint32_t success_ms;
   bool leaving;
+  bool home;
 };
 
 SyncView view{};
 
 void onBackClicked(lv_event_t *) {
   TL_LOGI("Back pressed, state=%s", stateName(view.displayed));
-  view.leaving = true;
-  TimeSyncService::instance().cancel();
+  TimeSyncPage::leave(false);
 }
 
 void onRetryClicked(lv_event_t *) {
@@ -181,13 +181,16 @@ void displayStatus(State state) {
 void onStatusTimer(lv_timer_t *) {
   // 1. 主动返回时等后台收尾，不在点击回调中删除按钮
   const auto state = TimeSyncService::instance().status();
-  if (state == State::CleanupFailed && view.displayed != State::CleanupFailed) {
+  if (state == State::CleanupFailed) {
     view.leaving = false;
+    view.home = false;
   }
   if (state == State::Cancelled ||
       (view.leaving && state != State::Syncing && state != State::Stopping &&
        state != State::Starting && state != State::Waiting)) {
+    const bool home = view.home;
     lv_obj_delete(view.layer);
+    if (home) navigateBack(true);
     return;
   }
 
@@ -203,6 +206,18 @@ void onStatusTimer(lv_timer_t *) {
   }
 }
 
+}
+
+bool TimeSyncPage::showingQr() {
+  return view.layer && view.displayed == State::Waiting;
+}
+
+bool TimeSyncPage::leave(bool home) {
+  if (!view.layer) return false;
+  view.leaving = true;
+  view.home |= home;
+  TimeSyncService::instance().cancel();
+  return true;
 }
 
 bool TimeSyncPage::open(lv_obj_t *settings) {

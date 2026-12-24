@@ -15,6 +15,8 @@ constexpr uint32_t tTextColor = 0x48363C;
 lv_obj_t *createAppScreen(const char *title, lv_event_cb_t on_delete);
 lv_obj_t *createTimeRoller(lv_obj_t *parent, bool hours, unsigned value, lv_event_cb_t on_change);
 void setLabelText(lv_obj_t *label, const char *text);
+lv_obj_t *createScrollList(lv_obj_t *parent);
+lv_obj_t *createCard(lv_obj_t *parent, int y, int height);
 void styleSurface(lv_obj_t *object, uint32_t color, int32_t radius);
 // 只借用常驻字符串，动态内容另用 lv_label_set_text 复制。
 lv_obj_t *createLabel(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color);

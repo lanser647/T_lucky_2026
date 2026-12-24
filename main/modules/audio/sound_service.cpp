@@ -28,24 +28,25 @@ SoundService &SoundService::instance() {
   return service;
 }
 
-bool SoundService::init(bool enabled) {
+bool SoundService::init(bool enabled, uint8_t volume) {
   // 1. 保留用户偏好，即使硬件不可用也能切换
   if (queue_) {
     return ready_;
   }
   enabled_ = enabled;
   auto &output = AudioOutput::instance();
-  if (!output.init()) {
+  volume_ = applied_ = volume;
+  if (!output.init(volume)) {
     return false;
   }
 
-  // 2. 先送入静默帧，稳定后一次性解除静音，短音间不反复切功放
-  if (!output.write(pcm_, std::size(pcm_)) || !output.setMuted(false)) {
+  // 2. 先送入静默帧，非零音量才解除静音，短音间不反复切功放
+  if (!output.write(pcm_, std::size(pcm_)) || (volume && !output.setMuted(false))) {
     TL_LOGE("Cannot prime or unmute speaker");
     output.close();
     return false;
   }
-  TL_LOGI("ES8311 ready, 16000 Hz 16-bit stereo, volume=%u%%", unsigned(AudioOutput::tDefaultVolume));
+  TL_LOGI("ES8311 ready, 16000 Hz 16-bit stereo, volume=%u%%", unsigned(volume));
 
   // 3. 单槽队列按值复制，允许用更高优先级的音效覆盖
   queue_ = xQueueCreate(1, sizeof(SoundRequest));
@@ -64,6 +65,7 @@ bool SoundService::init(bool enabled) {
     output.close();
     return false;
   }
+  quiet_ = false;
   ready_ = true;
   TL_LOGI("audio_play started, stack=%u B priority=%u", unsigned(tStackBytes), unsigned(tPriority));
   return true;
@@ -133,6 +135,35 @@ bool SoundService::playCountdown() {
   return true;
 }
 
+void SoundService::setVolume(uint8_t volume) {
+  if (volume <= 100 && volume_.exchange(volume) != volume && ready_) {
+    // 只唤醒阻塞的消费者，不替换已有的音效或停止请求。
+    const SoundRequest wake{xTaskGetTickCount(), SoundEffect::Click, true};
+    xQueueSend(queue_, &wake, 0);
+  }
+}
+
+void SoundService::preparePowerOff(bool pause) {
+  pause_ = pause;
+  if (ready_) wakePlayer();
+}
+
+bool SoundService::applyVolume() {
+  // 1. 只取最新目标，关机时临时静音，不覆盖用户值
+  const uint8_t target = pause_ ? 0 : volume_.load();
+  if (target == applied_) return true;
+
+  // 2. 零音量关闭功放并验证静音位，恢复时先设置增益
+  auto &output = AudioOutput::instance();
+  if (!target) {
+    if (!output.setMuted(true)) return false;
+  } else if (!output.setVolume(target) || (!applied_ && !output.setMuted(false))) {
+    return false;
+  }
+  applied_ = target;
+  return true;
+}
+
 void SoundService::run() {
   SoundRequest request{};
   TickType_t last_ring = 0;
@@ -140,8 +171,17 @@ void SoundService::run() {
   constexpr TickType_t tPeriod = pdMS_TO_TICKS(1500);
   while (true) {
     // 1. 闹钟只保留开关，间隔内阻塞等待停止或超时，不积压声音
-    bool ok = true;
-    if (ringing_) {
+    bool ok = applyVolume();
+    if (ok && pause_) {
+      if (applied_) continue;
+      quiet_ = true;
+      xQueueReceive(queue_, &request, portMAX_DELAY);
+      quiet_ = false;
+      continue;
+    }
+    if (!ok) {
+      TL_LOGE("Volume change failed");
+    } else if (ringing_) {
       const auto elapsed = xTaskGetTickCount() - last_ring;
       if (repeated && elapsed < tPeriod) {
         xQueueReceive(queue_, &request, tPeriod - elapsed);
@@ -169,8 +209,9 @@ void SoundService::run() {
     // 3. 写失败后停止接收，保留队列以免在途生产者访问悬空句柄
     if (!ok) {
       ready_ = false;
-      TL_LOGE("PCM write failed, stopping audio_play");
+      TL_LOGE("Output failed, stopping audio_play");
       AudioOutput::instance().close();
+      quiet_ = true;
       return;
     }
   }
@@ -180,6 +221,9 @@ bool SoundService::playEffect(SoundEffect effect, bool ringing, bool countdown) 
   size_t first_frame = 0;
   while (true) {
     // 1. 每块最多 16 ms。闹钟可抢占所有声音，停止后不再提交下一块。
+    if (pause_) return true;
+    if (!applyVolume()) return false;
+    if (!applied_) return true;
     if (ringing != ringing_ || (!ringing && !countdown && countdown_)) {
       if (!ringing && effect == SoundEffect::Complete) {
         if (countdown) {

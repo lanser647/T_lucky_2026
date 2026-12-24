@@ -7,44 +7,57 @@
 #include "qmi8658.h"
 namespace t_lucky {
 namespace {
-qmi8658_dev_t device{};
-bool initialized = false;
+// 随板驱动单笔等待 1000 ms，按键共用任务只允许短等待。
+constexpr int tTimeoutMs = 12;
+i2c_master_dev_handle_t device = nullptr;
+
+bool readRegisters(uint8_t reg, uint8_t *data, size_t length) {
+  return device && i2c_master_transmit_receive(device, &reg, 1, data, length, tTimeoutMs) == ESP_OK;
 }
+
+bool writeRegister(uint8_t reg, uint8_t value) {
+  uint8_t bytes[] = {reg, value};
+  return device && i2c_master_transmit(device, bytes, sizeof(bytes), tTimeoutMs) == ESP_OK;
+}
+}
+
 bool initImu(i2c_master_bus_handle_t bus) {
-  // 1. 检查初始化状态和共享 I²C 总线
-  if (initialized) return true;
-  if (!bus) return false;
+  // 1. 借用已有总线，核对 WHO_AM_I
+  if (device) return true;
+  i2c_device_config_t cfg{};
+  cfg.dev_addr_length = I2C_ADDR_BIT_LEN_7;
+  cfg.device_address = QMI8658_ADDRESS_HIGH;
+  cfg.scl_speed_hz = 400000;
+  if (!bus || i2c_master_bus_add_device(bus, &cfg, &device) != ESP_OK) return false;
 
-  // 2. 按高地址初始化 QMI8658，失败时清理设备句柄
-  if (qmi8658_init(&device, bus, QMI8658_ADDRESS_HIGH) != ESP_OK) {
-    if (device.dev_handle) i2c_master_bus_rm_device(device.dev_handle);
-    device = {};
-    return false;
+  // 2. 待机时配置地址自增、小端、±8 g 和 ±512 °/s，两个通道均为 125 Hz
+  uint8_t id = 0;
+  if (readRegisters(QMI8658_WHO_AM_I, &id, 1) && id == 0x05 &&
+      enableImu(false) && writeRegister(QMI8658_CTRL1, 0x40) &&
+      writeRegister(QMI8658_CTRL2, (QMI8658_ACCEL_RANGE_8G << 4) | QMI8658_ACCEL_ODR_125HZ) &&
+      writeRegister(QMI8658_CTRL3, (QMI8658_GYRO_RANGE_512DPS << 4) | QMI8658_GYRO_ODR_125HZ)) {
+    return true;
   }
-
-  // 3. 将加速度量程设为 ±8 g，输出频率设为 125 Hz
-  if (qmi8658_set_accel_range(&device, QMI8658_ACCEL_RANGE_8G) != ESP_OK ||
-      qmi8658_set_accel_odr(&device, QMI8658_ACCEL_ODR_125HZ) != ESP_OK) {
-    i2c_master_bus_rm_device(device.dev_handle);
-    device = {};
-    return false;
-  }
-
-  // 4. 设置加速度和角速度单位，标记设备就绪
-  qmi8658_set_accel_unit_mps2(&device, true);
-  qmi8658_set_gyro_unit_dps(&device, true);
-  initialized = true;
-  return true;
+  i2c_master_bus_rm_device(device);
+  device = nullptr;
+  return false;
 }
-bool readImu(ImuSample &out) {
-  // 1. 确认数据就绪后读取传感器
-  bool ready = false;
-  qmi8658_data_t data{};
-  if (!initialized || qmi8658_is_data_ready(&device, &ready) != ESP_OK || !ready ||
-      qmi8658_read_sensor_data(&device, &data) != ESP_OK) return false;
 
-  // 2. 将三轴加速度、三轴角速度和温度写入同一份样本
-  out = {data.accelX, data.accelY, data.accelZ, data.gyroX, data.gyroY, data.gyroZ, data.temperature};
+bool enableImu(bool enabled) {
+  return writeRegister(QMI8658_CTRL7, enabled ? QMI8658_ENABLE_ACCEL | QMI8658_ENABLE_GYRO : 0);
+}
+
+bool readImu(ImuSample &out) {
+  // 1. 从温度低字节起连续读七组有符号数
+  uint8_t ready = 0, bytes[14]{};
+  if (!readRegisters(QMI8658_STATUS0, &ready, 1) || (ready & 3) != 3 ||
+      !readRegisters(QMI8658_TEMP_L, bytes, sizeof(bytes))) return false;
+
+  // 2. 量程与上方设置配对，温度是芯片温度
+  const auto raw = [&](int i) { return int16_t(bytes[i] | (bytes[i + 1] << 8)); };
+  constexpr float tScale = ONE_G / 4096;
+  out = {raw(2) * tScale, raw(4) * tScale, raw(6) * tScale,
+         raw(8) / 64.f, raw(10) / 64.f, raw(12) / 64.f, raw(0) / 256.f};
   return true;
 }
 }

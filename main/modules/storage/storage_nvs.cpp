@@ -15,6 +15,10 @@ constexpr uint8_t tFocus = 1 << 1;
 constexpr uint8_t tMode = 1 << 2;
 constexpr uint8_t tCountdown = 1 << 4;
 constexpr uint8_t tSound = 1 << 3;
+constexpr uint16_t tBrightness = 1 << 5;
+constexpr uint16_t tVolume = 1 << 6;
+constexpr uint16_t tTimeout = 1 << 7;
+constexpr uint16_t tAwake = 1 << 8;
 lv_timer_t *save_timer = nullptr;
 
 void onSaveTimer(lv_timer_t *) {
@@ -56,6 +60,13 @@ bool readSettings(nvs_handle_t handle, Settings &settings) {
     TL_LOGW("Invalid sound preference, enabling feedback");
   }
   settings.sound_enabled = enabled != 0;
+  // 3. 新字段独立读取，缺项或读错不影响其它旧配置
+  uint8_t awake = 0;
+  if (!read("bright", nvs_get_u8(handle, "bright", &settings.brightness))) settings.brightness = 30;
+  if (!read("volume", nvs_get_u8(handle, "volume", &settings.volume))) settings.volume = 30;
+  if (!read("screen_s", nvs_get_u16(handle, "screen_s", &settings.timeout_s))) settings.timeout_s = 60;
+  settings.keep_awake = read("usb_on", nvs_get_u8(handle, "usb_on", &awake)) && awake == 1;
+  settings = validated(settings);
   return true;
 }
 
@@ -95,7 +106,7 @@ void StorageNvs::load() {
 
 void StorageNvs::update(Settings settings) {
   // 1. 连敲只更新值，不能反复重置保存期限
-  current_ = settings;
+  current_ = validated(settings);
   if (!available_ || save_timer || save_on_exit_only_) {
     return;
   }
@@ -109,10 +120,8 @@ void StorageNvs::update(Settings settings) {
   }
 }
 
-void StorageNvs::save() {
-  // 1. 与上次成功提交的值比较，改回原值也无需写入
-  save_on_exit_only_ = false;
-  uint8_t pending = retry_mask_;
+uint16_t StorageNvs::pendingMask() const {
+  uint16_t pending = retry_mask_;
   if (current_.countdown_s != saved_.countdown_s) {
     pending |= tCountdown;
   }
@@ -128,37 +137,79 @@ void StorageNvs::save() {
   if (current_.sound_enabled != saved_.sound_enabled) {
     pending |= tSound;
   }
-  if (available_ && pending) {
-    // 2. 失败时可能已部分写入，重试需覆盖受影响的键，即使用户已改回原值
-    nvs_handle_t handle{};
-    auto result = nvs_open(tNamespace, NVS_READWRITE, &handle);
-    if (result == ESP_OK) {
-      if (pending & tMerit) {
-        result = nvs_set_u32(handle, "merit", current_.merit);
-      }
-      if (result == ESP_OK && (pending & tFocus)) {
-        result = nvs_set_u8(handle, "focus", current_.focus_minutes);
-      }
-      if (result == ESP_OK && (pending & tMode)) {
-        result = nvs_set_u8(handle, "mode", current_.fish_mode);
-      }
-      if (result == ESP_OK && (pending & tSound)) {
-        result = nvs_set_u8(handle, "sound", current_.sound_enabled);
-      }
-      if (result == ESP_OK && (pending & tCountdown)) {
-        result = nvs_set_u32(handle, "countdown", current_.countdown_s);
-      }
-      if (result == ESP_OK) {
-        result = nvs_commit(handle);
-      }
-      nvs_close(handle);
-    }
+  if (current_.brightness != saved_.brightness) pending |= tBrightness;
+  if (current_.volume != saved_.volume) pending |= tVolume;
+  if (current_.timeout_s != saved_.timeout_s) pending |= tTimeout;
+  if (current_.keep_awake != saved_.keep_awake) pending |= tAwake;
+  return pending;
+}
 
-    // 3. 提交失败保留待保存状态，限频告警，下一周期重试
-    if (result != ESP_OK) {
-      if (!retry_mask_) {
-        TL_LOGW("Save failed: %s, keeping RAM changes", esp_err_to_name(result));
-      }
+bool StorageNvs::commit(const Settings &values, uint16_t pending) const {
+  if (!pending) return true;
+  if (!available_) return false;
+
+  // 1. 只写有变化的字段，失败时整组保留重试
+  nvs_handle_t handle{};
+  auto result = nvs_open(tNamespace, NVS_READWRITE, &handle);
+  if (result == ESP_OK) {
+    if (pending & tMerit) {
+      result = nvs_set_u32(handle, "merit", values.merit);
+    }
+    if (result == ESP_OK && (pending & tFocus)) {
+      result = nvs_set_u8(handle, "focus", values.focus_minutes);
+    }
+    if (result == ESP_OK && (pending & tMode)) {
+      result = nvs_set_u8(handle, "mode", values.fish_mode);
+    }
+    if (result == ESP_OK && (pending & tSound)) {
+      result = nvs_set_u8(handle, "sound", values.sound_enabled);
+    }
+    if (result == ESP_OK && (pending & tCountdown)) {
+      result = nvs_set_u32(handle, "countdown", values.countdown_s);
+    }
+    if (result == ESP_OK && (pending & tBrightness)) result = nvs_set_u8(handle, "bright", values.brightness);
+    if (result == ESP_OK && (pending & tVolume)) result = nvs_set_u8(handle, "volume", values.volume);
+    if (result == ESP_OK && (pending & tTimeout)) result = nvs_set_u16(handle, "screen_s", values.timeout_s);
+    if (result == ESP_OK && (pending & tAwake)) result = nvs_set_u8(handle, "usb_on", values.keep_awake);
+
+    // 2. 一次提交并关闭句柄
+    if (result == ESP_OK) {
+      result = nvs_commit(handle);
+    }
+    nvs_close(handle);
+  }
+
+  if (result != ESP_OK) TL_LOGW("Save failed: %s", esp_err_to_name(result));
+  return result == ESP_OK;
+}
+
+void StorageNvs::freeze() {
+  paused_ = true;
+  frozen_ = current_;
+  frozen_mask_ = pendingMask();
+  frozen_ok_ = false;
+}
+
+bool StorageNvs::flushFrozen() {
+  frozen_ok_ = commit(frozen_, frozen_mask_);
+  return frozen_ok_;
+}
+
+void StorageNvs::thaw() {
+  paused_ = false;
+  if (frozen_ok_) saved_ = frozen_;
+  retry_mask_ = frozen_ok_ ? 0 : frozen_mask_;
+  if (pendingMask()) update(current_);
+}
+
+void StorageNvs::save() {
+  // 1. 关机交接期间不重复写 Flash
+  if (paused_) return;
+  save_on_exit_only_ = false;
+  const auto pending = pendingMask();
+  if (pending) {
+    // 2. 部分写入后，即使用户改回原值也要覆盖这些键
+    if (!commit(current_, pending)) {
       retry_mask_ = pending;
       return;
     }
@@ -168,7 +219,7 @@ void StorageNvs::save() {
             static_cast<unsigned long>(saved_.merit), saved_.sound_enabled, unsigned(saved_.fish_mode));
   }
 
-  // 4. 没有待写数据后销毁定时器
+  // 3. 没有待写数据后销毁定时器
   if (save_timer) {
     lv_timer_delete(save_timer);
     save_timer = nullptr;

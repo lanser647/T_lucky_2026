@@ -116,8 +116,13 @@ void Game2048App::restart() {
   TL_LOGI("Game restarted");
 }
 
-void Game2048App::close() {
+bool Game2048App::flush() {
   saveProgress(true);
+  return !dirty;
+}
+
+void Game2048App::close() {
+  flush();
 }
 
 }
