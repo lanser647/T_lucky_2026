@@ -13,6 +13,7 @@ constexpr uint32_t tSavePeriodMs = 15000;
 constexpr uint8_t tMerit = 1 << 0;
 constexpr uint8_t tFocus = 1 << 1;
 constexpr uint8_t tMode = 1 << 2;
+constexpr uint8_t tCountdown = 1 << 4;
 constexpr uint8_t tSound = 1 << 3;
 lv_timer_t *save_timer = nullptr;
 
@@ -38,6 +39,11 @@ bool readSettings(nvs_handle_t handle, Settings &settings) {
   }
 
   // 2. 非法配置只在 RAM 恢复默认值
+  if (!read("countdown", nvs_get_u32(handle, "countdown", &settings.countdown_s)) ||
+      !settings.countdown_s || settings.countdown_s >= 86400) {
+    TL_LOGW("Invalid countdown duration, using default");
+    settings.countdown_s = Settings{}.countdown_s;
+  }
   if (settings.focus_minutes < 5 || settings.focus_minutes > 60 || settings.focus_minutes % 5) {
     TL_LOGW("Invalid focus duration, using default");
     settings.focus_minutes = Settings{}.focus_minutes;
@@ -107,6 +113,9 @@ void StorageNvs::save() {
   // 1. 与上次成功提交的值比较，改回原值也无需写入
   save_on_exit_only_ = false;
   uint8_t pending = retry_mask_;
+  if (current_.countdown_s != saved_.countdown_s) {
+    pending |= tCountdown;
+  }
   if (current_.merit != saved_.merit) {
     pending |= tMerit;
   }
@@ -136,6 +145,9 @@ void StorageNvs::save() {
       if (result == ESP_OK && (pending & tSound)) {
         result = nvs_set_u8(handle, "sound", current_.sound_enabled);
       }
+      if (result == ESP_OK && (pending & tCountdown)) {
+        result = nvs_set_u32(handle, "countdown", current_.countdown_s);
+      }
       if (result == ESP_OK) {
         result = nvs_commit(handle);
       }
@@ -161,6 +173,50 @@ void StorageNvs::save() {
     lv_timer_delete(save_timer);
     save_timer = nullptr;
   }
+}
+
+RecordStatus StorageNvs::readRecord(const char *key, void *data, size_t size) const {
+  // 1. 区分空记录、长度不符和实际读取故障
+  nvs_handle_t handle{};
+  size_t length = size;
+  auto result = nvs_open(tNamespace, NVS_READONLY, &handle);
+  if (result == ESP_OK) {
+    result = nvs_get_blob(handle, key, data, &length);
+    nvs_close(handle);
+  }
+  if (result == ESP_ERR_NVS_NOT_FOUND) {
+    return RecordStatus::Missing;
+  }
+
+  // 2. 读故障时调用方禁止用默认值覆盖原记录
+  if (result == ESP_ERR_NVS_INVALID_LENGTH || (result == ESP_OK && length != size)) {
+    TL_LOGW("Unexpected %s record length", key);
+    return RecordStatus::Invalid;
+  }
+  if (result != ESP_OK) {
+    TL_LOGE("Read %s failed: %s", key, esp_err_to_name(result));
+    return RecordStatus::Error;
+  }
+  return RecordStatus::Loaded;
+}
+
+bool StorageNvs::writeRecord(const char *key, const void *data, size_t size) const {
+  // 1. 整份快照提交，每个键只有一个写者
+  nvs_handle_t handle{};
+  auto result = nvs_open(tNamespace, NVS_READWRITE, &handle);
+  if (result == ESP_OK) {
+    result = nvs_set_blob(handle, key, data, size);
+    if (result == ESP_OK) {
+      result = nvs_commit(handle);
+    }
+    nvs_close(handle);
+  }
+
+  // 2. 失败由记录所有者保留最新值重试
+  if (result != ESP_OK) {
+    TL_LOGE("Save %s failed: %s", key, esp_err_to_name(result));
+  }
+  return result == ESP_OK;
 }
 
 }

@@ -2,6 +2,8 @@
 
 #include "ui/page_widgets.hpp"
 
+#include <cstring>
+
 #include "modules/audio/sound_service.hpp"
 #include "modules/display/display.hpp"
 #include "ui/ui.hpp"
@@ -130,6 +132,45 @@ lv_obj_t *createAction(lv_obj_t *parent, const char *text, int32_t width, int32_
   }
   lv_obj_center(label);
   return button;
+}
+
+void setLabelText(lv_obj_t *label, const char *text) {
+  if (std::strcmp(lv_label_get_text(label), text) != 0) {
+    lv_label_set_text(label, text);
+  }
+}
+
+lv_obj_t *createTimeRoller(lv_obj_t *parent, bool hours, unsigned value, lv_event_cb_t on_change) {
+  // 1. 用定长缓冲生成两位数字，roller 内部复制选项
+  char options[180];
+  const unsigned count = hours ? 24 : 60;
+  for (unsigned i = 0; i < count; ++i) {
+    options[3 * i] = '0' + i / 10;
+    options[3 * i + 1] = '0' + i % 10;
+    options[3 * i + 2] = i + 1 == count ? '\0' : '\n';
+  }
+
+  // 2. 单独处理纵向输入，选中行加深
+  auto *roller = lv_roller_create(parent);
+  if (!roller) {
+    return nullptr;
+  }
+  styleSurface(roller, tClockCardColor, 20);
+  lv_obj_remove_flag(roller, LV_OBJ_FLAG_GESTURE_BUBBLE);
+  lv_obj_add_flag(roller, LV_OBJ_FLAG_PRESS_LOCK);
+  lv_obj_set_style_text_font(roller, &clock_digits_36, 0);
+  lv_obj_set_style_text_align(roller, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_text_line_space(roller, 22, 0);
+  lv_obj_set_style_text_color(roller, lv_color_hex(0xA48087), 0);
+  lv_obj_set_style_text_color(roller, lv_color_hex(tTextColor), LV_PART_SELECTED);
+  lv_obj_set_style_bg_color(roller, lv_color_hex(tButtonColor), LV_PART_SELECTED);
+  lv_obj_set_style_bg_opa(roller, LV_OPA_COVER, LV_PART_SELECTED);
+  lv_obj_set_style_radius(roller, 14, LV_PART_SELECTED);
+  lv_roller_set_options(roller, options, LV_ROLLER_MODE_NORMAL);
+  lv_obj_set_width(roller, 108);
+  lv_roller_set_visible_row_count(roller, 3);
+  lv_roller_set_selected(roller, value, LV_ANIM_OFF);
+  return lv_obj_add_event_cb(roller, on_change, LV_EVENT_VALUE_CHANGED, nullptr) ? roller : nullptr;
 }
 
 }

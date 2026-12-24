@@ -12,6 +12,13 @@ constexpr const char *tTag = "TL:RTC";
 constexpr uint8_t kPcf85063Addr = 0x51;
 constexpr uint8_t kRegSeconds = 0x04;
 constexpr int kI2cTimeoutMs = 100;
+constexpr gpio_num_t tAlarmPin = GPIO_NUM_13;
+constexpr uint8_t tControl2 = 0x01;
+constexpr uint8_t tAlarmStart = 0x0B;
+constexpr uint8_t tAie = 0x80;
+constexpr uint8_t tAf = 0x40;
+constexpr uint8_t tTf = 0x08;
+constexpr uint8_t tIgnore = 0x80;
 constexpr uint8_t tUnsupportedModes = 0xA2; // EXT_TEST、STOP、12_24
 
 bool isBcd(uint8_t value)
@@ -201,6 +208,122 @@ int ClockService::daysInMonth(int year, int month)
         return leap ? 29 : 28;
     }
     return kDays[month - 1];
+}
+
+bool ClockService::ensureAttached() {
+  return _rtc_dev || init(_rtc_bus);
+}
+
+bool ClockService::setupAlarmInput(gpio_isr_t handler, void *context) {
+  // 1. U4 的 INT 为开漏低有效，先配置输入上拉
+  gpio_config_t config{};
+  config.pin_bit_mask = 1ULL << tAlarmPin;
+  config.mode = GPIO_MODE_INPUT;
+  config.pull_up_en = GPIO_PULLUP_ENABLE;
+  config.intr_type = GPIO_INTR_NEGEDGE;
+  auto result = gpio_config(&config);
+  if (result != ESP_OK) {
+    TL_LOGE("GPIO13 input failed: %s", esp_err_to_name(result));
+    return false;
+  }
+
+  // 2. 触摸可能已经安装全局服务，只注册本引脚
+  result = gpio_install_isr_service(0);
+  if (result == ESP_OK || result == ESP_ERR_INVALID_STATE) {
+    result = gpio_isr_handler_add(tAlarmPin, handler, context);
+  }
+  if (result != ESP_OK) {
+    gpio_intr_disable(tAlarmPin);
+    TL_LOGE("RTC ISR setup failed: %s", esp_err_to_name(result));
+    return false;
+  }
+  TL_LOGI("RTC GPIO13 ready, level=%d", gpio_get_level(tAlarmPin));
+  return true;
+}
+
+bool ClockService::alarmLineLow() const {
+  return gpio_get_level(tAlarmPin) == 0;
+}
+
+bool ClockService::readControl(uint8_t &control) {
+  const auto result = i2c_master_transmit_receive(_rtc_dev, &tControl2, 1, &control, 1, kI2cTimeoutMs);
+  if (result != ESP_OK) {
+    TL_LOGE("Read AF failed: %s", esp_err_to_name(result));
+  }
+  return result == ESP_OK;
+}
+
+bool ClockService::writeControl(uint8_t control) {
+  // AF、TF 按写入值与原值相与。TF 写 1，避免误清刚发生的定时器事件。
+  const uint8_t data[] = {tControl2, uint8_t(control | tTf)};
+  const auto result = i2c_master_transmit(_rtc_dev, data, sizeof(data), kI2cTimeoutMs);
+  if (result != ESP_OK) {
+    TL_LOGE("Write AIE/AF failed: %s", esp_err_to_name(result));
+  }
+  return result == ESP_OK;
+}
+
+bool ClockService::isAlarmTriggered(bool &triggered) {
+  uint8_t control = 0;
+  if (!_rtc_dev || !readControl(control)) {
+    return false;
+  }
+  triggered = control & tAf;
+  return true;
+}
+
+bool ClockService::writeMatches(const DateTime *target) {
+  // 1. AEN=1 忽略字段。使用 24 小时 BCD 的秒分时日，星期不参与比较
+  uint8_t data[] = {tAlarmStart, tIgnore, tIgnore, tIgnore, tIgnore, tIgnore};
+  if (target) {
+    data[1] = decToBcd(target->second);
+    data[2] = decToBcd(target->minute);
+    data[3] = decToBcd(target->hour);
+    data[4] = decToBcd(target->day);
+  }
+
+  // 2. 一次传输全部五个匹配寄存器
+  const auto result = i2c_master_transmit(_rtc_dev, data, sizeof(data), kI2cTimeoutMs);
+  if (result != ESP_OK) {
+    TL_LOGE("Write RTC matches failed: %s", esp_err_to_name(result));
+  }
+  return result == ESP_OK;
+}
+
+bool ClockService::disableAlarm() {
+  // 1. 先关闭输出并保留 AF，再停掉旧匹配，避免清除期间重新置位
+  uint8_t control = 0;
+  if (!_rtc_dev || !readControl(control) || !writeControl((control & ~tAie) | tAf) ||
+      !writeMatches(nullptr)) {
+    return false;
+  }
+
+  // 2. 清除 AF 并核实，不改变 MI、HMI、COF 和 TF
+  if (!writeControl(control & ~(tAie | tAf)) || !readControl(control) || (control & (tAf | tAie))) {
+    TL_LOGE("Clear AF or disable AIE failed");
+    return false;
+  }
+  return true;
+}
+
+bool ClockService::setAlarm(const DateTime &target) {
+  // 1. 只接受可表示的完整日历
+  if (!target.valid || target.year < tMinYear || target.year > tMaxYear ||
+      target.month < 1 || target.month > 12 || target.day < 1 ||
+      target.day > daysInMonth(target.year, target.month) || target.hour < 0 ||
+      target.hour > 23 || target.minute < 0 || target.minute > 59 ||
+      target.second < 0 || target.second > 59) {
+    return false;
+  }
+
+  // 2. 关闭旧闹钟、清标志、设置匹配，再打开 AIE。AF 写 1 保留刚到的匹配
+  uint8_t control = 0;
+  if (!disableAlarm() || !writeMatches(&target) || !readControl(control) ||
+      !writeControl(control | tAie | tAf) || !readControl(control) || !(control & tAie)) {
+    TL_LOGE("Arm RTC failed");
+    return false;
+  }
+  return true;
 }
 
 }

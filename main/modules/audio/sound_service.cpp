@@ -18,6 +18,7 @@ static_assert(tEffectSampleRateHz == AudioOutput::tSampleRateHz);
 struct SoundRequest {
   TickType_t submitted;
   SoundEffect effect;
+  bool wake_only = false;
 };
 
 }
@@ -74,7 +75,17 @@ bool SoundService::play(SoundEffect effect) {
     return false;
   }
 
-  // 2. 空槽直接提交，满时只有消费者可能取走旧请求，没有第二个生产者
+  // 2. 专注完成提示单独保留，等待更高优先级的提醒结束
+  if (effect == SoundEffect::Complete) {
+    focus_ = true;
+    wakePlayer();
+    return true;
+  }
+  if (ringing_ || countdown_ || focus_) {
+    return false;
+  }
+
+  // 3. 空槽直接提交，满时只有消费者可能取走旧请求，没有第二个生产者
   const SoundRequest request{xTaskGetTickCount(), effect};
   if (xQueueSend(queue_, &request, 0) == pdTRUE) {
     return true;
@@ -91,20 +102,72 @@ void SoundService::audioPlayTask(void *context) {
   vTaskDelete(nullptr);
 }
 
+void SoundService::wakePlayer() {
+  // 队列只负责唤醒。即使此条被覆盖，任务仍能从原子变量读到最新状态。
+  const SoundRequest wake{xTaskGetTickCount(), SoundEffect::Click, true};
+  xQueueOverwrite(queue_, &wake);
+}
+
+bool SoundService::startAlarm() {
+  if (!ready_) {
+    return false;
+  }
+  if (!ringing_.exchange(true)) {
+    wakePlayer();
+  }
+  return true;
+}
+
+void SoundService::stopAlarm() {
+  if (ringing_.exchange(false)) {
+    wakePlayer();
+  }
+}
+
+bool SoundService::playCountdown() {
+  if (!ready_) {
+    return false;
+  }
+  countdown_ = true;
+  wakePlayer();
+  return true;
+}
+
 void SoundService::run() {
   SoundRequest request{};
+  TickType_t last_ring = 0;
+  bool repeated = false;
+  constexpr TickType_t tPeriod = pdMS_TO_TICKS(1500);
   while (true) {
-    // 1. 空闲时阻塞。过期的交互音直接跳过，完成音始终保留。
-    if (xQueueReceive(queue_, &request, portMAX_DELAY) != pdTRUE) {
-      continue;
-    }
-    if (request.effect != SoundEffect::Complete &&
-        (!enabled_ || xTaskGetTickCount() - request.submitted > tMaxDelay)) {
-      continue;
+    // 1. 闹钟只保留开关，间隔内阻塞等待停止或超时，不积压声音
+    bool ok = true;
+    if (ringing_) {
+      const auto elapsed = xTaskGetTickCount() - last_ring;
+      if (repeated && elapsed < tPeriod) {
+        xQueueReceive(queue_, &request, tPeriod - elapsed);
+        continue;
+      }
+      repeated = true;
+      last_ring = xTaskGetTickCount();
+      ok = playEffect(SoundEffect::Complete, true);
+    } else {
+      // 2. 两种到期提示各消费一次。无提醒时再取短音，取到唤醒标记就重查状态
+      repeated = false;
+      if (countdown_.exchange(false)) {
+        ok = playEffect(SoundEffect::Complete, false, true);
+      } else if (focus_.exchange(false)) {
+        ok = playEffect(SoundEffect::Complete);
+      } else {
+        if (xQueueReceive(queue_, &request, portMAX_DELAY) != pdTRUE || request.wake_only ||
+            !enabled_ || xTaskGetTickCount() - request.submitted > tMaxDelay) {
+          continue;
+        }
+        ok = playEffect(request.effect);
+      }
     }
 
-    // 2. 串行播放，写失败后停止接收，保留队列以免在途生产者访问悬空句柄
-    if (!playEffect(request.effect)) {
+    // 3. 写失败后停止接收，保留队列以免在途生产者访问悬空句柄
+    if (!ok) {
       ready_ = false;
       TL_LOGE("PCM write failed, stopping audio_play");
       AudioOutput::instance().close();
@@ -113,16 +176,28 @@ void SoundService::run() {
   }
 }
 
-bool SoundService::playEffect(SoundEffect effect) {
+bool SoundService::playEffect(SoundEffect effect, bool ringing, bool countdown) {
   size_t first_frame = 0;
   while (true) {
-    // 1. 按全局帧号生成左右声道
+    // 1. 每块最多 16 ms。闹钟可抢占所有声音，停止后不再提交下一块。
+    if (ringing != ringing_ || (!ringing && !countdown && countdown_)) {
+      if (!ringing && effect == SoundEffect::Complete) {
+        if (countdown) {
+          countdown_ = true;
+        } else {
+          focus_ = true;
+        }
+      }
+      return true;
+    }
+
+    // 2. 按全局帧号生成左右声道
     const size_t frames = renderEffect(effect, first_frame, pcm_, std::size(pcm_) / 2);
     if (!frames) {
       return true;
     }
 
-    // 2. write 接收采样点数，帧数只在此乘以声道数
+    // 3. write 接收采样点数，帧数只在此乘以声道数
     if (!AudioOutput::instance().write(pcm_, frames * 2)) {
       return false;
     }

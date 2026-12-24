@@ -28,13 +28,13 @@ extern "C" void app_main(void) {
     return;
   }
 
-  // 3. 接入 RTC 和音效，恢复系统时间并启动监控
+  // 3. 接入 RTC 和音效，恢复系统时间并启动闹钟服务
   t_lucky::hardware_init();
   t_lucky::file_system_init();
   t_lucky::audio_init();
   t_lucky::system_init();
 
-  // 4. 创建两页 UI 并加载时钟首页
+  // 4. 创建两页 UI，加载时钟首页并启动全局提醒
   const auto ui_result = t_lucky::ui_init();
   if (ui_result != ESP_OK) {
     TL_LOGE("UI startup failed: %s", esp_err_to_name(ui_result));

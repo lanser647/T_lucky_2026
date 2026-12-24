@@ -99,11 +99,15 @@ bool TimeService::applySystemTime(time_t epoch_s) {
   return true;
 }
 
+bool TimeService::restoreIfNeeded(const DateTime &value) {
+  return valid_ || (timezone_ready_ && value.valid && applySystemTime(toEpoch(value)));
+}
+
 esp_err_t TimeService::setTime(time_t epoch_s) {
-  // 1. 拒绝并发写入，校验时区和时间范围
-  std::unique_lock lock(writer_, std::try_to_lock);
-  if (!lock || !timezone_ready_) {
-    TL_LOGE("Cannot set time: %s", !lock ? "busy" : "timezone unavailable");
+  // 1. 串行化校时和闹钟配置，校验时区和时间范围
+  auto &rtc = ClockService::instance();
+  if (!timezone_ready_) {
+    TL_LOGE("Cannot set time: timezone unavailable");
     return ESP_ERR_INVALID_STATE;
   }
   const auto target = toLocalTime(epoch_s);
@@ -115,30 +119,36 @@ esp_err_t TimeService::setTime(time_t epoch_s) {
   // 2. 写入本地日历，读回前不动原系统时间
   TL_LOGI("Requested time: %04d-%02d-%02d %02d:%02d:%02d UTC+8", target.year, target.month,
           target.day, target.hour, target.minute, target.second);
-  auto &rtc = ClockService::instance();
+  const auto finish = [this](esp_err_t result) {
+    if (listener_) {
+      listener_(result == ESP_OK);
+    }
+    return result;
+  };
+  std::lock_guard lock(rtc.transactionMutex());
   if (!rtc.writeRtc(target)) {
-    return ESP_FAIL;
+    return finish(ESP_FAIL);
   }
 
   // 3. 按秒比较，允许写后跨秒甚至跨日
   DateTime saved;
   if (!rtc.readRtc(saved) || !saved.valid) {
     TL_LOGE("RTC readback failed");
-    return ESP_FAIL;
+    return finish(ESP_FAIL);
   }
   const auto verified_s = toEpoch(saved);
   if (verified_s != epoch_s && verified_s != epoch_s + 1) {
     TL_LOGE("RTC verification mismatch");
-    return ESP_FAIL;
+    return finish(ESP_FAIL);
   }
 
   // 4. 使用确认过的读数授时，失败时 RTC 可能已更新
   TL_LOGI("RTC verification successful");
   if (!applySystemTime(verified_s)) {
-    return ESP_FAIL;
+    return finish(ESP_FAIL);
   }
   TL_LOGI("System clock updated");
-  return ESP_OK;
+  return finish(ESP_OK);
 }
 
 }

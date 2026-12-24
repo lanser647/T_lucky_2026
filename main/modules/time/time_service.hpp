@@ -17,6 +17,9 @@ public:
   bool isSupported(time_t epoch_s) const;
   DateTime now() const;
   esp_err_t setTime(time_t epoch_s);
+  // 启动期注册，回调在 RTC 事务锁内，仅发布重排通知。
+  void setRtcListener(void (*listener)(bool)) { listener_ = listener; }
+  bool restoreIfNeeded(const DateTime &value);
 
 private:
   TimeService() = default;
@@ -24,7 +27,7 @@ private:
 
   bool timezone_ready_ = false;
   std::atomic<bool> valid_{false};
-  std::mutex writer_;
+  void (*listener_)(bool) = nullptr;
 };
 
 }

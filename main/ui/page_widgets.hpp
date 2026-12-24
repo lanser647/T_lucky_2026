@@ -13,6 +13,8 @@ constexpr uint32_t tTextColor = 0x48363C;
 
 // 创建带返回键的二级屏，成功后由调用方加载，删除回调负责清理页内资源。
 lv_obj_t *createAppScreen(const char *title, lv_event_cb_t on_delete);
+lv_obj_t *createTimeRoller(lv_obj_t *parent, bool hours, unsigned value, lv_event_cb_t on_change);
+void setLabelText(lv_obj_t *label, const char *text);
 void styleSurface(lv_obj_t *object, uint32_t color, int32_t radius);
 // 只借用常驻字符串，动态内容另用 lv_label_set_text 复制。
 lv_obj_t *createLabel(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t color);

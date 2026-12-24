@@ -16,6 +16,7 @@
 #include "platform/display/display_service.hpp"
 #include "ui/assets/fonts/ui_fonts.h"
 #include "ui/page_widgets.hpp"
+#include "ui/reminder_view.hpp"
 
 namespace t_lucky {
 namespace {
@@ -48,6 +49,7 @@ struct ClockView {
 };
 
 ClockView clock_view{};
+bool use_clock_for_reminders = false;
 
 void refreshClock() {
   // 1. 从同一份系统时间快照生成时分和日期
@@ -71,7 +73,15 @@ void refreshClock() {
 }
 
 void onClockTimer(lv_timer_t *) {
-  refreshClock();
+  // 1. 仅在独立检查创建失败时兼顾跨页提醒
+  if (use_clock_for_reminders) {
+    checkReminders();
+  }
+
+  // 2. 首页可见时更新时钟
+  if (lv_display_get_screen_active(lv_obj_get_display(pages[0])) == pages[0]) {
+    refreshClock();
+  }
 }
 
 // LVGL 识别到页面手势时，在 LVGL 任务中调用。
@@ -99,7 +109,9 @@ void onPageGesture(lv_event_t *event) {
     showClockPage();
   } else if (next) {
     TL_LOGI("Switch page: Clock -> Features");
-    lv_timer_pause(clock_view.timer);
+    if (!use_clock_for_reminders) {
+      lv_timer_pause(clock_view.timer);
+    }
     lv_screen_load(next);
   }
 }
@@ -304,6 +316,10 @@ esp_err_t ui_init() {
 
   // 3. 持锁创建首屏，返回前统一解锁
   const auto result = startUiLocked(handles.display, handles.touch);
+  if (result == ESP_OK) {
+    // 内存不足时借用已有的 1 s 时钟检查，降级后离页也保持检查。
+    use_clock_for_reminders = !reminder_init(handles.display, handles.touch);
+  }
   esp_lv_adapter_unlock();
   return result;
 }
