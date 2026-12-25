@@ -4,6 +4,8 @@
 
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <new>
 
 #include "apps/pomodoro/study_service.hpp"
 #include "esp_timer.h"
@@ -21,7 +23,7 @@ constexpr int64_t tTimeoutUs = 180LL * 1000000;
 constexpr uint32_t tReplyGraceMs = 800;
 constexpr uint32_t tStackBytes = 7168;
 constexpr UBaseType_t tPriority = 4;
-constexpr size_t tMaxStudyBodyBytes = 1024;
+constexpr size_t tMaxStudyBodyBytes = 2048;
 extern const char tPage[] asm("_binary_time_sync_html_start");
 
 esp_err_t replyWithType(httpd_req_t *request, const char *status, const char *type, const char *body) {
@@ -445,7 +447,7 @@ esp_err_t TimeSyncService::onStudyItemsGet(httpd_req_t *request) {
   }
 
   // 2. 序列化为 JSON 返回手机端表单
-  char json[512];
+  char json[1024];
   if (!formatStudyItemsJson(StudyService::instance().items(), json, sizeof(json))) {
     return reply(request, "500 Internal Server Error", "format");
   }
@@ -466,9 +468,14 @@ esp_err_t TimeSyncService::onStudyItemsPost(httpd_req_t *request) {
     return reply(request, "409 Conflict", "closed");
   }
 
-  // 2. 完整读取请求体
-  char body[tMaxStudyBodyBytes + 1];
-  const auto read_err = readExactBody(request, body, request->content_len);
+  // 2. 在堆上按需申请正文缓冲，避免 2 KiB 大数组占用 HTTPD 任务栈
+  std::unique_ptr<char[]> body(new (std::nothrow) char[request->content_len + 1]);
+  if (!body) {
+    TL_LOGE("Out of memory reading study items (%zu B)", request->content_len);
+    reply(request, "500 Internal Server Error", "memory");
+    return ESP_FAIL;
+  }
+  const auto read_err = readExactBody(request, body.get(), request->content_len);
   if (read_err != ESP_OK) {
     if (read_err == ESP_ERR_TIMEOUT) {
       reply(request, "408 Request Timeout", "timeout");
@@ -480,7 +487,7 @@ esp_err_t TimeSyncService::onStudyItemsPost(httpd_req_t *request) {
   // 3. 校验长度与 GB2312 字库并落盘，成功后顺延 180s 会话超时
   char err_msg[96]{};
   bool storage_error = false;
-  if (!StudyService::instance().updateItemsFromJson(body, request->content_len, err_msg,
+  if (!StudyService::instance().updateItemsFromJson(body.get(), request->content_len, err_msg,
                                                     sizeof(err_msg), storage_error)) {
     TL_LOGW("Study items rejected: %s", err_msg);
     return reply(request, storage_error ? "500 Internal Server Error" : "400 Bad Request", err_msg);

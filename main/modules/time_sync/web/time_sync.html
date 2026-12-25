@@ -19,6 +19,8 @@ small{font-size:13px;color:#875461}
 time{display:block;font-size:clamp(34px,11vw,48px);font-variant-numeric:tabular-nums;font-weight:600;line-height:1.2;margin:6px 0 4px}
 #date{font-size:14px;color:#74545d}
 .rows{display:grid;gap:10px}
+.grp{font-size:13px;color:#875461;font-weight:600;margin:10px 4px 2px}
+.grp:first-child{margin-top:0}
 .row{display:flex;align-items:center;gap:10px;background:#faf3f2;border-radius:14px;padding:8px 12px}
 .dot{width:12px;height:12px;border-radius:50%;flex:none}
 .row input{flex:1;min-width:0;border:none;background:transparent;color:#48363c;font:inherit;font-size:16px;outline:none}
@@ -58,7 +60,11 @@ button.finish:active{background:#432c33}
   <div id="finish-msg" class="msg" role="status" aria-live="polite">可完成全部修改后再点击断开。</div>
 </main>
 <script>
-const colors = ['#DC91A1','#94B3CF','#92B8A2','#E4B184','#B09BC9','#D6BC79','#86B8BC','#B5A7A9'];
+const colors = [
+  '#DC91A1','#94B3CF','#92B8A2','#E4B184','#B09BC9','#D6BC79','#86B8BC','#B5A7A9',
+  '#CE8B7A','#7FA8B8','#A9BD86','#D79DBB','#9AA0CC','#C7A27E','#7EB39B','#A598A8'
+];
+const ITEM_COUNT = 16;
 const clockEl = document.getElementById('clock');
 const dateEl = document.getElementById('date');
 const syncBtn = document.getElementById('sync');
@@ -93,7 +99,13 @@ function updateCounter(i) {
   counts[i].className = w > 12 || w === 0 ? 'cnt over' : 'cnt';
 }
 
-for (let i = 0; i < 8; i++) {
+for (let i = 0; i < ITEM_COUNT; i++) {
+  if (i === 0 || i === 8) {
+    const grp = document.createElement('div');
+    grp.className = 'grp';
+    grp.textContent = i === 0 ? '第 1 页（项目 1–8）' : '第 2 页（项目 9–16）';
+    rowsEl.appendChild(grp);
+  }
   const row = document.createElement('div');
   row.className = 'row';
   const dot = document.createElement('span');
@@ -129,8 +141,8 @@ function loadItems() {
     if (req.status === 200) {
       try {
         const data = JSON.parse(req.responseText);
-        if (Array.isArray(data.items) && data.items.length === 8) {
-          for (let i = 0; i < 8; i++) {
+        if (Array.isArray(data.items) && data.items.length === ITEM_COUNT) {
+          for (let i = 0; i < ITEM_COUNT; i++) {
             inputs[i].value = data.items[i] || '';
             updateCounter(i);
           }
@@ -182,7 +194,7 @@ syncBtn.onclick = function () {
 saveBtn.onclick = function () {
   if (saveBtn.disabled || sessionClosed) return;
   const list = [];
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < ITEM_COUNT; i++) {
     const val = inputs[i].value.trim();
     const w = widthUnits(val);
     if (!val) {

@@ -6,18 +6,22 @@
 
 namespace t_lucky {
 
-constexpr size_t tStudyItemCount = 8;
+constexpr size_t tStudyItemCount = 16;
 constexpr size_t tStudyItemNameBytes = 28;
 constexpr int tStudyItemMaxWidth = 12;
 
 constexpr uint32_t tStudyColors[tStudyItemCount] = {
   0xDC91A1, 0x94B3CF, 0x92B8A2, 0xE4B184,
   0xB09BC9, 0xD6BC79, 0x86B8BC, 0xB5A7A9,
+  0xCE8B7A, 0x7FA8B8, 0xA9BD86, 0xD79DBB,
+  0x9AA0CC, 0xC7A27E, 0x7EB39B, 0xA598A8,
 };
 
 constexpr const char *tDefaultStudyItems[tStudyItemCount] = {
-  "政治", "英语", "基础医学", "临床医学",
-  "专业课程", "文献阅读", "病例学习", "其他",
+  "临床医学", "其他", "其他", "其他",
+  "其他", "其他", "其他", "其他",
+  "其他", "其他", "其他", "其他",
+  "其他", "其他", "其他", "其他",
 };
 
 struct StudyItemName {
@@ -60,7 +64,7 @@ uint32_t recordStudySegment(DailyStudyStats &stats, uint8_t item_id, uint32_t du
 StudyNameError validateStudyItemName(const char *input, StudyItemName &out,
                                      StudyGlyphCheck has_glyph = nullptr);
 
-// 编解码 {"items":["...",...]}，严格要求 8 个字符串，无外部 JSON 依赖。
+// 编解码 {"items":["...",...]}，严格要求 16 个字符串，无外部 JSON 依赖。
 bool formatStudyItemsJson(const StudyItems &items, char *out, size_t capacity);
 bool parseStudyItemsJson(const char *json, size_t length, StudyItems &out,
                          size_t *failed_index = nullptr, StudyNameError *error = nullptr,

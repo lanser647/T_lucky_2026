@@ -2,6 +2,8 @@
 
 #include <cstdio>
 #include <ctime>
+#include <memory>
+#include <new>
 
 #include "modules/log/log.hpp"
 #include "modules/storage/storage_nvs.hpp"
@@ -12,9 +14,9 @@ namespace t_lucky {
 namespace {
 
 constexpr const char *tTag = "TL:Study";
-constexpr const char *tItemsKey = "study_items_v1";
-constexpr const char *tStatsKey = "study_stats_v1";
-constexpr uint32_t tRecordVersion = 1;
+constexpr const char *tItemsKey = "study_items_v2";
+constexpr const char *tStatsKey = "study_stats_v2";
+constexpr uint32_t tRecordVersion = 2;
 
 struct StudyItemsRecord {
   uint32_t version = tRecordVersion;
@@ -71,7 +73,7 @@ void StudyService::init() {
     }
     if (all_ok) {
       items_ = validated_items;
-      TL_LOGI("Restored 8 custom study items");
+      TL_LOGI("Restored 16 custom study items");
     } else {
       TL_LOGW("Invalid stored study items, using defaults");
     }
@@ -149,12 +151,19 @@ uint32_t StudyService::recordDuration(uint8_t item_id, uint32_t duration_s, bool
 bool StudyService::updateItemsFromJson(const char *json, size_t length, char *err_buf,
                                        size_t err_cap, bool &storage_error) {
   storage_error = false;
-  StudyItems parsed{};
+  std::unique_ptr<StudyItemsRecord> rec(new (std::nothrow) StudyItemsRecord{});
+  if (!rec) {
+    storage_error = true;
+    if (err_buf && err_cap > 0) {
+      std::snprintf(err_buf, err_cap, "内存不足，请重试");
+    }
+    return false;
+  }
   size_t bad_idx = 0;
   StudyNameError err = StudyNameError::Ok;
 
-  // 1. 解析并逐项校验长度与 GB2312 字库覆盖
-  if (!parseStudyItemsJson(json, length, parsed, &bad_idx, &err, hasStudyGlyph)) {
+  // 1. 解析并逐项校验长度与 GB2312 字库覆盖（使用堆记录减少 HTTPD 栈占用）
+  if (!parseStudyItemsJson(json, length, rec->data, &bad_idx, &err, hasStudyGlyph)) {
     if (err_buf && err_cap > 0) {
       const unsigned n = static_cast<unsigned>(bad_idx + 1);
       switch (err) {
@@ -175,19 +184,18 @@ bool StudyService::updateItemsFromJson(const char *json, size_t length, char *er
     return false;
   }
 
-  // 2. 写入 NVS 并更新内存快照
+  // 2. 先写入 NVS，成功后再更新内存快照，无需栈上备份整份项目表
   std::lock_guard lock(mutex_);
-  const StudyItems backup = items_;
-  items_ = parsed;
-  if (!saveItemsLocked()) {
-    items_ = backup;
+  if (!StorageNvs::instance().writeRecord(tItemsKey, rec.get(), sizeof(*rec))) {
+    TL_LOGW("Save study items failed");
     storage_error = true;
     if (err_buf && err_cap > 0) {
       std::snprintf(err_buf, err_cap, "保存失败，请重试");
     }
     return false;
   }
-  TL_LOGI("Updated 8 study items via portal");
+  items_ = rec->data;
+  TL_LOGI("Updated 16 study items via portal");
   return true;
 }
 
@@ -206,17 +214,6 @@ bool StudyService::saveStatsLocked() const {
     const_cast<StudyService *>(this)->stats_dirty_ = false;
   } else {
     TL_LOGW("Save study stats failed");
-  }
-  return ok;
-}
-
-bool StudyService::saveItemsLocked() const {
-  StudyItemsRecord rec{};
-  rec.version = tRecordVersion;
-  rec.data = items_;
-  const bool ok = StorageNvs::instance().writeRecord(tItemsKey, &rec, sizeof(rec));
-  if (!ok) {
-    TL_LOGW("Save study items failed");
   }
   return ok;
 }

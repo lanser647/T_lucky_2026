@@ -70,11 +70,11 @@ bool readSettings(nvs_handle_t handle, Settings &settings) {
   }
   settings.sound_enabled = enabled != 0;
   // 3. 新字段独立读取，缺项或读错不影响其它旧配置
-  uint8_t awake = 0;
+  uint8_t awake = 1;
   if (!read("bright", nvs_get_u8(handle, "bright", &settings.brightness))) settings.brightness = 30;
   if (!read("volume", nvs_get_u8(handle, "volume", &settings.volume))) settings.volume = 30;
   if (!read("screen_s", nvs_get_u16(handle, "screen_s", &settings.timeout_s))) settings.timeout_s = 60;
-  settings.keep_awake = read("usb_on", nvs_get_u8(handle, "usb_on", &awake)) && awake == 1;
+  settings.keep_awake = !read("usb_on", nvs_get_u8(handle, "usb_on", &awake)) || awake != 0;
   uint8_t panorama = 1;
   if (!read("shore_bay", nvs_get_u8(handle, "shore_bay", &settings.shore_bay))) settings.shore_bay = 0;
   if (!read("shore_theme", nvs_get_u8(handle, "shore_theme", &settings.shore_theme))) settings.shore_theme = 0;
@@ -82,8 +82,8 @@ bool readSettings(nvs_handle_t handle, Settings &settings) {
   uint8_t blessing = 1;
   settings.boot_blessing = !read("blessing", nvs_get_u8(handle, "blessing", &blessing)) || blessing != 0;
   if (!read("ui_theme", nvs_get_u8(handle, "ui_theme", &settings.ui_theme))) settings.ui_theme = 0;
-  uint8_t rot_lock = 0;
-  settings.rotation_locked = read("rot_lock", nvs_get_u8(handle, "rot_lock", &rot_lock)) && rot_lock != 0;
+  uint8_t rot_lock = 1;
+  settings.rotation_locked = !read("rot_lock", nvs_get_u8(handle, "rot_lock", &rot_lock)) || rot_lock != 0;
   if (!read("rot_dir", nvs_get_u8(handle, "rot_dir", &settings.screen_rotation))) settings.screen_rotation = 0;
   if (!read("study_id", nvs_get_u8(handle, "study_id", &settings.study_item))) settings.study_item = 0;
   if (!read("pomo_mode", nvs_get_u8(handle, "pomo_mode", &settings.pomodoro_mode))) settings.pomodoro_mode = 0;

@@ -111,14 +111,18 @@ void onThemeSelected(lv_event_t *event) {
   refreshDesktopTheme();
   TL_LOGI("UI theme switched to %s", target ? "Huang" : "Pink");
 
-  auto *old_screen = view.screen;
+  // 2. 创建失败保留原视图；成功后异步释放旧屏，避免在点击回调内同步销毁祖先屏
+  const auto old_view = view;
   view = {};
   auto *fresh = SettingsPage::create();
-  if (fresh) {
-    lv_screen_load(fresh);
-    openDetail(0);
-    if (old_screen) lv_obj_delete(old_screen);
+  if (!fresh) {
+    view = old_view;
+    TL_LOGE("Recreate settings page after theme switch failed");
+    return;
   }
+  lv_screen_load(fresh);
+  openDetail(0);
+  if (old_view.screen) lv_obj_delete_async(old_view.screen);
   Toast::show(target ? "已切换至荒主题" : "已切换至粉主题");
 }
 
@@ -278,7 +282,7 @@ bool createGuide() {
   constexpr uint32_t tHuangColors[] = {0x4A334F, 0x562A36, 0x54382B};
   const auto *colors = huang ? tHuangColors : tPinkColors;
   constexpr const char *tNames[] = {"左键", "中键", "右键"};
-  constexpr const char *tShort[] = {"主页或六宫格短按打开番茄钟", "短按亮屏、熄屏或控制当前计时", "短按返回上一级"};
+  constexpr const char *tShort[] = {"短按打开番茄钟", "短按熄屏或控制计时", "短按返回上一级"};
   constexpr const char *tLong[] = {"长按开启或关闭手电筒", "长按打开电源菜单", "长按返回时钟主页"};
   auto *device = createCard(view.detail, 104, 46);
   if (!device) return false;
@@ -306,7 +310,7 @@ bool createGuide() {
     lv_obj_align(first, LV_ALIGN_LEFT_MID, 92, -15);
     lv_obj_align(second, LV_ALIGN_LEFT_MID, 92, 15);
   }
-  auto *note = createLabel(view.detail, "响铃时，按任意键即可关闭提醒。", &ui_zh_20, theme.accent_soft);
+  auto *note = createLabel(view.detail, "闹钟响起时按任意键关闭响铃", &ui_zh_20, theme.accent_soft);
   if (!note) return false;
   lv_obj_align(note, LV_ALIGN_CENTER, 0, 205);
   return true;

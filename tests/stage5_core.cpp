@@ -80,23 +80,23 @@ void checkScreen() {
 void checkBattery() {
   BatteryStatus b;
   b.percent = 100;
-  assert(batteryIcon(b) == BatteryIcon::Unknown && !canIlluminate(b));
+  assert(batteryIcon(b) == BatteryIcon::Unknown && canIlluminate(b));
   b.valid = b.vbus_in = true;
-  assert(batteryIcon(b) == BatteryIcon::Usb);
+  assert(batteryIcon(b) == BatteryIcon::Usb && canIlluminate(b));
   b.battery_connected = true;
   b.batt_mv = 3800;
   assert(batteryIcon(b) == BatteryIcon::Normal && canIlluminate(b));
   b.percent = 29;
   assert(batteryIcon(b) == BatteryIcon::Low);
   b.percent = 14;
-  assert(batteryIcon(b) == BatteryIcon::Critical && !canIlluminate(b));
+  assert(batteryIcon(b) == BatteryIcon::Critical && canIlluminate(b));
   b.charging = true;
   assert(batteryIcon(b) == BatteryIcon::Charging);
   b.percent = 255;
   assert(batteryIcon(b) == BatteryIcon::Unknown);
   b.percent = 30;
   b.limited = true;
-  assert(!canIlluminate(b));
+  assert(canIlluminate(b));
 }
 
 int main() {

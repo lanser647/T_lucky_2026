@@ -14,10 +14,8 @@ inline BatteryIcon batteryIcon(const BatteryStatus &status) {
   return status.percent < 30 ? BatteryIcon::Low : BatteryIcon::Normal;
 }
 
-inline bool canIlluminate(const BatteryStatus &status) {
-  if (!status.valid || status.limited) return false;
-  if (!status.battery_connected) return status.vbus_in;
-  return status.percent >= 15 && status.percent <= 100 && status.batt_mv > 0;
+inline bool canIlluminate(const BatteryStatus &) {
+  return true;
 }
 
 }

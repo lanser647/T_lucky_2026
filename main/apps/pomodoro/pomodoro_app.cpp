@@ -231,6 +231,12 @@ void PomodoroApp::prepareShutdown() {
   settleElapsed(false);
 }
 
+void PomodoroApp::resumeAfterShutdown() {
+  if (!initialized || timer.state() != PomodoroState::Running || !check_timer) return;
+  lv_timer_resume(check_timer);
+  TL_LOGI("Pomodoro timer resumed after aborted shutdown");
+}
+
 bool PomodoroApp::flush() {
   return StudyService::instance().flush();
 }

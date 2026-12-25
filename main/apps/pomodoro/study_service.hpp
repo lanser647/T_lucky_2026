@@ -33,7 +33,6 @@ public:
 private:
   StudyService() = default;
   bool saveStatsLocked() const;
-  bool saveItemsLocked() const;
 
   mutable std::mutex mutex_;
   StudyItems items_ = defaultStudyItems();

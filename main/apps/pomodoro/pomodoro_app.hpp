@@ -20,6 +20,7 @@ public:
   static void onItemsUpdated();
   static void close();
   static void prepareShutdown();
+  static void resumeAfterShutdown();
   static bool flush();
 };
 

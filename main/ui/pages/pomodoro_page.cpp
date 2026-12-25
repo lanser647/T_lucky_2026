@@ -36,9 +36,9 @@ struct StatSlice {
 struct FocusView {
   lv_obj_t *screen;
   lv_obj_t *tileview;
-  lv_obj_t *tiles[3]; // 0=统计(Page2), 1=计时(Page0), 2=学习项(Page1)
+  lv_obj_t *tiles[4]; // 0=统计(Page2), 1=计时(Page0), 2=学习项1-8(Page1), 3=学习项9-16(Page3)
   lv_obj_t *nav_bar;
-  lv_obj_t *nav_dots[3];
+  lv_obj_t *nav_dots[4];
 
   // Page0 计时控件
   lv_obj_t *item_dot;
@@ -118,8 +118,8 @@ void formatExactDuration(uint32_t seconds, char *out, size_t cap) {
 
 void updateNavIndicator() {
   if (!view.tileview || !view.nav_dots[0]) return;
-  const int32_t sx = std::clamp<int32_t>(lv_obj_get_scroll_x(view.tileview), 0, 960);
-  for (int i = 0; i < 3; ++i) {
+  const int32_t sx = std::clamp<int32_t>(lv_obj_get_scroll_x(view.tileview), 0, 1440);
+  for (int i = 0; i < 4; ++i) {
     const int32_t dist = std::abs(sx - i * 480);
     const int32_t w = dist >= 480 ? 8 : 24 - (16 * dist) / 480;
     lv_obj_set_width(view.nav_dots[i], w);
@@ -206,8 +206,10 @@ void onModeClicked(lv_event_t *event) {
 }
 
 void onJumpToItems(lv_event_t *) {
-  if (view.tileview && view.tiles[2]) {
-    lv_tileview_set_tile(view.tileview, view.tiles[2], LV_ANIM_ON);
+  if (!view.tileview) return;
+  auto *target = PomodoroApp::selectedItem() < 8 ? view.tiles[2] : view.tiles[3];
+  if (target) {
+    lv_tileview_set_tile(view.tileview, target, LV_ANIM_ON);
   }
 }
 
@@ -437,11 +439,11 @@ bool createPage0(lv_obj_t *tile) {
   return true;
 }
 
-bool createPage1(lv_obj_t *tile) {
+bool createItemsPage(lv_obj_t *tile, const char *heading, size_t offset) {
   const auto &theme = currentTheme();
 
   // 1. 标题与右上角扫码配置直达入口
-  auto *title = createLabel(tile, "学习项目", &ui_zh_20, theme.text);
+  auto *title = createLabel(tile, heading, &ui_zh_20, theme.text);
   auto *scan = createAction(tile, "扫码配置", 116, 44, onScanConfigClicked);
   if (!title || !scan) return false;
   lv_obj_set_pos(title, 28, 32);
@@ -450,13 +452,14 @@ bool createPage1(lv_obj_t *tile) {
   lv_obj_add_flag(scan, LV_OBJ_FLAG_SCROLL_CHAIN_HOR);
 
   // 2. 两列四行 8 个圆角卡片按钮，208px 宽度确保 6 个汉字稳妥单排
-  for (size_t i = 0; i < tStudyItemCount; ++i) {
+  for (size_t local = 0; local < 8; ++local) {
+    const size_t i = offset + local;
     auto *card = view.item_cards[i] = lv_button_create(tile);
     if (!card) return false;
     styleSurface(card, theme.card, 22);
     lv_obj_set_style_bg_color(card, lv_color_hex(theme.button_pressed), LV_STATE_PRESSED);
     lv_obj_set_size(card, 208, 76);
-    lv_obj_set_pos(card, 24 + int32_t(i % 2) * 224, 84 + int32_t(i / 2) * 90);
+    lv_obj_set_pos(card, 24 + int32_t(local % 2) * 224, 84 + int32_t(local / 2) * 90);
     lv_obj_add_flag(card, LV_OBJ_FLAG_SCROLL_CHAIN_HOR);
 
     auto *dot = lv_obj_create(card);
@@ -486,9 +489,14 @@ bool createPage2(lv_obj_t *tile) {
   lv_obj_set_style_bg_opa(scroll, LV_OPA_TRANSP, 0);
   lv_obj_set_size(scroll, 480, 480);
   lv_obj_set_pos(scroll, 0, 0);
-  lv_obj_set_scroll_dir(scroll, LV_DIR_VER);
-  lv_obj_set_scrollbar_mode(scroll, LV_SCROLLBAR_MODE_OFF);
+  lv_obj_add_flag(scroll, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(scroll, LV_OBJ_FLAG_SCROLL_MOMENTUM);
   lv_obj_add_flag(scroll, LV_OBJ_FLAG_SCROLL_ELASTIC);
+  lv_obj_set_scroll_dir(scroll, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(scroll, LV_SCROLLBAR_MODE_ACTIVE);
+  lv_obj_set_style_bg_color(scroll, lv_color_hex(theme.button_pressed), LV_PART_SCROLLBAR);
+  lv_obj_set_style_bg_opa(scroll, LV_OPA_70, LV_PART_SCROLLBAR);
+  lv_obj_set_style_width(scroll, 3, LV_PART_SCROLLBAR);
   lv_obj_remove_flag(scroll, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
   lv_obj_add_flag(scroll, LV_OBJ_FLAG_SCROLL_CHAIN_HOR);
   lv_obj_set_style_pad_bottom(scroll, 44, 0);
@@ -560,7 +568,7 @@ bool createPage2(lv_obj_t *tile) {
 bool createNavAndConfirm() {
   const auto &theme = currentTheme();
 
-  // 1. 底部三点页面指示器，滑动时渐显、停稳后自动渐隐
+  // 1. 底部四点页面指示器，滑动时渐显、停稳后自动渐隐
   auto *bar = view.nav_bar = lv_obj_create(view.screen);
   if (!bar) return false;
   styleSurface(bar, 0, 0);
@@ -571,7 +579,7 @@ bool createNavAndConfirm() {
   lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(bar, 8, 0);
-  for (int i = 0; i < 3; ++i) {
+  for (int i = 0; i < 4; ++i) {
     auto *dot = view.nav_dots[i] = lv_obj_create(bar);
     if (!dot) return false;
     styleSurface(dot, theme.nav_indicator, 3);
@@ -633,7 +641,7 @@ lv_obj_t *PomodoroPage::create() {
     return nullptr;
   }
 
-  // 2. 创建三页水平 TileView（左统计 / 中专注 / 右学习项），保留构造期默认布局样式
+  // 2. 创建四页水平 TileView（统计 / 专注 / 学习项 1-8 / 学习项 9-16），保留默认布局样式
   auto *tv = view.tileview = lv_tileview_create(screen);
   if (!tv) {
     lv_obj_delete(screen);
@@ -648,10 +656,12 @@ lv_obj_t *PomodoroPage::create() {
   lv_obj_add_flag(tv, LV_OBJ_FLAG_SCROLL_ELASTIC);
   lv_obj_set_scrollbar_mode(tv, LV_SCROLLBAR_MODE_OFF);
 
+  const auto both_hor = static_cast<lv_dir_t>(LV_DIR_LEFT | LV_DIR_RIGHT);
   view.tiles[0] = lv_tileview_add_tile(tv, 0, 0, LV_DIR_RIGHT);
-  view.tiles[1] = lv_tileview_add_tile(tv, 1, 0, static_cast<lv_dir_t>(LV_DIR_LEFT | LV_DIR_RIGHT));
-  view.tiles[2] = lv_tileview_add_tile(tv, 2, 0, LV_DIR_LEFT);
-  if (!view.tiles[0] || !view.tiles[1] || !view.tiles[2]) {
+  view.tiles[1] = lv_tileview_add_tile(tv, 1, 0, both_hor);
+  view.tiles[2] = lv_tileview_add_tile(tv, 2, 0, both_hor);
+  view.tiles[3] = lv_tileview_add_tile(tv, 3, 0, LV_DIR_LEFT);
+  if (!view.tiles[0] || !view.tiles[1] || !view.tiles[2] || !view.tiles[3]) {
     lv_obj_delete(screen);
     return nullptr;
   }
@@ -663,10 +673,11 @@ lv_obj_t *PomodoroPage::create() {
     lv_obj_remove_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
   }
 
-  // 3. 填充三页与导航确认层，默认定位中间 Page0
+  // 3. 填充四页与导航确认层，默认定位中间 Page0
   view.selected_slice = -1;
   if (!createPage2(view.tiles[0]) || !createPage0(view.tiles[1]) ||
-      !createPage1(view.tiles[2]) || !createNavAndConfirm()) {
+      !createItemsPage(view.tiles[2], "学习项目 1/2", 0) ||
+      !createItemsPage(view.tiles[3], "学习项目 2/2", 8) || !createNavAndConfirm()) {
     lv_obj_delete(screen);
     return nullptr;
   }

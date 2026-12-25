@@ -122,9 +122,14 @@ void testNameValidationAndJson() {
   assert(validateStudyItemName("数学😀", out, mockGlyphCheck) == StudyNameError::UnsupportedChar);
   assert(validateStudyItemName("\xFF\xFE", out, mockGlyphCheck) == StudyNameError::InvalidUtf8);
 
-  // JSON 往返与 \uXXXX 解码
+  // JSON 往返与默认 16 项校验（第 1 项临床医学，其余 15 项为其他）
   const auto defs = defaultStudyItems();
-  char buf[512];
+  assert(tStudyItemCount == 16);
+  assert(std::strcmp(defs.items[0].text, "临床医学") == 0);
+  for (size_t i = 1; i < tStudyItemCount; ++i) {
+    assert(std::strcmp(defs.items[i].text, "其他") == 0);
+  }
+  char buf[1024];
   assert(formatStudyItemsJson(defs, buf, sizeof(buf)));
   StudyItems decoded{};
   size_t bad = 99;
@@ -134,12 +139,12 @@ void testNameValidationAndJson() {
     assert(std::strcmp(decoded.items[i].text, defs.items[i].text) == 0);
   }
 
-  // 拦截第 3 项超长
+  // 拦截第 10 项超长
   const char *bad_json =
-      "{\"items\":[\"政治\",\"英语\",\"七个中文字符超\",\"临床医学\","
-      "\"专业课程\",\"文献阅读\",\"病例学习\",\"其他\"]}";
+      "{\"items\":[\"临床医学\",\"其他\",\"其他\",\"其他\",\"其他\",\"其他\",\"其他\",\"其他\","
+      "\"其他\",\"七个中文字符超\",\"其他\",\"其他\",\"其他\",\"其他\",\"其他\",\"其他\"]}";
   assert(!parseStudyItemsJson(bad_json, std::strlen(bad_json), decoded, &bad, &err, mockGlyphCheck));
-  assert(bad == 2);
+  assert(bad == 9);
   assert(err == StudyNameError::TooLong);
 }
 

@@ -232,7 +232,10 @@ bool flushAppsBeforePowerOff() {
 
 void onConfirm(lv_event_t *) {
   PomodoroApp::prepareShutdown();
-  if (!requestPower(reboot, flushAppsBeforePowerOff)) return;
+  if (!requestPower(reboot, flushAppsBeforePowerOff)) {
+    PomodoroApp::resumeAfterShutdown();
+    return;
+  }
   lv_obj_clean(cover);
   auto *title = createLabel(cover, reboot ? "正在重启" : "正在关机", &ui_zh_20, currentTheme().text);
   if (title) lv_obj_center(title);
@@ -294,12 +297,6 @@ void showFailure(const char *reason) {
 }
 
 void flashlight() {
-  const auto power = batterySnapshot();
-  if (!canIlluminate(power)) {
-    TL_LOGW("Flashlight unavailable: power status");
-    if (createCover(currentTheme().bg, "battery_warning")) showFailure("请检查电量和供电状态");
-    return;
-  }
   if (!createCover(0xFFFFFF, "flashlight")) return;
   light_ms = lv_tick_get();
   changeScreen(ScreenState::Flashlight);
@@ -357,6 +354,7 @@ void onControls(lv_timer_t *) {
     } else if (powerStage() == PowerStage::Failed) {
       blankForShutdown(false);
       showFailure(recoverPower());
+      PomodoroApp::resumeAfterShutdown();
       discardButtons();
     }
     return;
@@ -378,13 +376,13 @@ void onControls(lv_timer_t *) {
   auto *display = getDisplayHandles().display;
   const auto settings = StorageNvs::instance().settings();
   updateAutoRotate(settings, state);
-  const bool external = battery.valid && battery.vbus_in && !battery.limited;
+  const bool external = battery.valid && battery.vbus_in;
   if ((hold || (settings.keep_awake && external)) && state != ScreenState::ScreenOff) {
     lv_display_trigger_activity(display);
   }
   const auto elapsed = lv_tick_elaps(light_ms);
   const auto next = idleState(state, settings, lv_display_get_inactive_time(display), external,
-                              hold, elapsed, canIlluminate(battery));
+                              hold, elapsed, true);
   if (state == ScreenState::Flashlight && next != state) {
     closeCover(elapsed >= tFlashlightMs ? "300 s" : "power");
   } else if (state != next) {

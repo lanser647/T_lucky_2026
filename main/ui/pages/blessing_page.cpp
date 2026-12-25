@@ -13,13 +13,12 @@ constexpr const char *tTag = "TL:Blessing";
 constexpr const char *tTitle = "For 静静：";
 constexpr const char *tParagraphs[] = {
   "　　重要的事情放开头，生日快乐~",
-  "　　转眼已经认识两年多辣，很幸运这两年有静陪着，十分感谢静安慰俺的每一次emo不开心，静真的是个心思超级细腻又特别努力的小姑娘。",
-  "　　也很荣幸从考研到现在研究生生涯过半，一路见证了静静的不断成长，希望后面我们能继续一起努力加油，不断刷新最好的自己。请多指教啦~",
+  "　　转眼已经认识两年多辣，很幸运这两年有静陪着，十分感谢静安慰俺的每一次emo不开心，静真的是个心思超级细腻又特别努力的小姑娘。也很荣幸从考研到现在研究生生涯过半，一路见证了静静的不断成长，希望后面我们能继续一起努力加油，不断刷新最好的自己。请多指教啦~",
   "　　最后祝静静在新的一岁，天天开心，幸运顺遂，认真吃饭，好好睡觉，每一个夜班都平平安安，每一次努力都得偿所愿。",
 };
 constexpr const char *tSignature = "来自你的超级无敌好朋友，奇奇";
 
-constexpr int tItemCount = 6;
+constexpr int tItemCount = 5;
 constexpr int32_t tStartDelayMs = 120;
 constexpr int32_t tStaggerMs = 400;
 constexpr int32_t tItemFadeMs = 450;
@@ -119,17 +118,17 @@ bool BlessingPage::open() {
 
   // 3. 逐段创建标题、正文与署名
   view.items[0] = createTextItem(body, tTitle, &ui_zh_28, 0xF2B8C6, LV_TEXT_ALIGN_LEFT);
-  for (int i = 0; i < 4; ++i) {
+  for (int i = 0; i < 3; ++i) {
     view.items[i + 1] = createTextItem(body, tParagraphs[i], &ui_zh_20, 0xF5ECEA, LV_TEXT_ALIGN_LEFT);
   }
-  view.items[5] = createTextItem(body, tSignature, &ui_zh_20, 0xD8A8B4, LV_TEXT_ALIGN_RIGHT);
+  view.items[4] = createTextItem(body, tSignature, &ui_zh_20, 0xD8A8B4, LV_TEXT_ALIGN_RIGHT);
   for (auto *item : view.items) {
     if (!item) {
       lv_obj_delete(screen);
       return false;
     }
   }
-  lv_obj_set_style_pad_top(view.items[5], 8, 0);
+  lv_obj_set_style_pad_top(view.items[4], 8, 0);
 
   // 4. 创建右上角固定白色退出按钮，热区 56 × 56 px，不遮挡滚动区
   auto *close = lv_button_create(screen);

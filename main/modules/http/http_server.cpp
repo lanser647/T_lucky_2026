@@ -15,9 +15,9 @@ esp_err_t HttpServer::start() {
     return ESP_ERR_INVALID_STATE;
   }
 
-  // 2. 限制连接和收发等待，给处理器留出调用栈
+  // 2. 限制连接和收发等待，给学习项目保存及 NVS 提交留足调用栈
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-  config.stack_size = 6144;
+  config.stack_size = 8192;
   config.max_open_sockets = 4;
   config.lru_purge_enable = true;
   config.recv_wait_timeout = 2;

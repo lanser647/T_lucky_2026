@@ -175,8 +175,9 @@ def main():
         results = {name: generate(converter, directory, source, name, chars, compress=False)
                    for name, chars in fonts.items()}
         if not args.no_study:
+            # 双核 SW 绘制下 LVGL 9.4 压缩字库存在全局 font_rle 竞态，使用非压缩 4bpp。
             results["ui_study_zh_20"] = generate(
-                converter, directory, source, "ui_study_zh_20", study_chars, compress=True
+                converter, directory, source, "ui_study_zh_20", study_chars, compress=False
             )
         for name, code in results.items():
             (OUTPUT / f"{name}.c").write_text(code, encoding="utf-8")
