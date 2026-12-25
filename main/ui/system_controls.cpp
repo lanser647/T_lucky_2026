@@ -9,6 +9,7 @@
 #include "ui/assets/fonts/ui_fonts.h"
 #include "ui/page_widgets.hpp"
 #include "ui/pages/pomodoro_page.hpp"
+#include "ui/pages/shore_clock_page.hpp"
 #include "ui/pages/time_sync_page.hpp"
 #include "ui/pages/timer_page.hpp"
 #include "ui/reminder_view.hpp"
@@ -32,7 +33,7 @@ void activity() {
   if (screenState() == ScreenState::Dimmed) changeScreen(ScreenState::Active);
 }
 
-bool createCover(uint32_t color) {
+bool createCover(uint32_t color, const char *reason) {
   // 1. 取消在途触摸，顶层对象独占下一次按压
   releaseTouch();
   auto *display = getDisplayHandles().display;
@@ -48,6 +49,7 @@ bool createCover(uint32_t color) {
   lv_obj_remove_flag(cover, LV_OBJ_FLAG_GESTURE_BUBBLE);
 
   // 2. 暂停底层高频显示，业务仍按单调时钟运行
+  ShoreClockPage::pause(reason);
   TimerPage::setVisible(false);
   discardButtons();
   return true;
@@ -71,7 +73,7 @@ void onWake(lv_event_t *) {
 }
 
 void screenOff() {
-  if (!createCover(0)) return;
+  if (!createCover(0, "screen_off")) return;
   if (!lv_obj_add_event_cb(cover, onWake, LV_EVENT_PRESSED, nullptr)) {
     closeCover("wake unavailable");
     return;
@@ -102,7 +104,7 @@ void onReboot(lv_event_t *) {
 
 void showMenu(const char *message) {
   // 1. 在同一层内替换菜单，关机和重启均需确认
-  if (!cover && !createCover(tBackgroundColor)) return;
+  if (!cover && !createCover(tBackgroundColor, "power_menu")) return;
   lv_obj_clean(cover);
   auto *card = lv_obj_create(cover);
   if (!card) return closeCover("menu unavailable");
@@ -146,10 +148,10 @@ void flashlight() {
   const auto power = batterySnapshot();
   if (!canIlluminate(power)) {
     TL_LOGW("Flashlight unavailable: power status");
-    if (createCover(tBackgroundColor)) showFailure("请检查电量和供电状态");
+    if (createCover(tBackgroundColor, "battery_warning")) showFailure("请检查电量和供电状态");
     return;
   }
-  if (!createCover(0xFFFFFF)) return;
+  if (!createCover(0xFFFFFF, "flashlight")) return;
   light_ms = lv_tick_get();
   changeScreen(ScreenState::Flashlight);
   TL_LOGI("Flashlight on, limit=300 s");
@@ -243,12 +245,14 @@ void resumePage() {
   discardButtons();
   activity();
   if (pageVisible()) {
+    ShoreClockPage::resume();
     refreshHome();
     TimerPage::setVisible(true);
   }
 }
 
 void prepareReminder() {
+  ShoreClockPage::pause("reminder");
   if (cover) closeCover("reminder");
   activity();
   TimerPage::setVisible(false);

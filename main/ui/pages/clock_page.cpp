@@ -1,7 +1,7 @@
 #include "ui/pages/clock_page.hpp"
 
 #include <cstdio>
-#include "modules/log/log.hpp"
+#include "ui/pages/shore_clock_page.hpp"
 #include "modules/power/power_manager.hpp"
 #include "modules/time/time_service.hpp"
 #include "ui/assets/fonts/ui_fonts.h"
@@ -9,7 +9,6 @@
 
 namespace t_lucky {
 namespace {
-constexpr const char *tTag = "TL:Clock";
 
 struct ClockView {
   lv_obj_t *time;
@@ -27,7 +26,7 @@ struct ClockView {
 ClockView view{};
 
 void onShore(lv_event_t *) {
-  TL_LOGI("Shore clock entry clicked");
+  ShoreClockPage::open();
 }
 
 lv_obj_t *shape(lv_obj_t *parent, int width, int height, int radius, uint32_t color) {
@@ -121,6 +120,9 @@ bool createClockCard(lv_obj_t *page) {
   lv_obj_add_flag(entry, LV_OBJ_FLAG_GESTURE_BUBBLE);
   auto *dot = shape(entry, 44, 44, 22, 0xED3035);
   if (!dot || !bindButtonClick(entry, onShore)) return false;
+  // 拖离、松手和 PRESS_LOST 清除父按钮状态时，圆点同步复原。
+  lv_obj_add_flag(entry, LV_OBJ_FLAG_STATE_TRICKLE);
+  lv_obj_set_style_bg_color(dot, lv_color_hex(0xC9232B), LV_STATE_PRESSED);
   lv_obj_center(dot);
   return true;
 }

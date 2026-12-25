@@ -19,6 +19,9 @@ constexpr uint16_t tBrightness = 1 << 5;
 constexpr uint16_t tVolume = 1 << 6;
 constexpr uint16_t tTimeout = 1 << 7;
 constexpr uint16_t tAwake = 1 << 8;
+constexpr uint16_t tShoreBay = 1 << 9;
+constexpr uint16_t tShoreTheme = 1 << 10;
+constexpr uint16_t tShoreView = 1 << 11;
 lv_timer_t *save_timer = nullptr;
 
 void onSaveTimer(lv_timer_t *) {
@@ -66,6 +69,10 @@ bool readSettings(nvs_handle_t handle, Settings &settings) {
   if (!read("volume", nvs_get_u8(handle, "volume", &settings.volume))) settings.volume = 30;
   if (!read("screen_s", nvs_get_u16(handle, "screen_s", &settings.timeout_s))) settings.timeout_s = 60;
   settings.keep_awake = read("usb_on", nvs_get_u8(handle, "usb_on", &awake)) && awake == 1;
+  uint8_t panorama = 1;
+  if (!read("shore_bay", nvs_get_u8(handle, "shore_bay", &settings.shore_bay))) settings.shore_bay = 0;
+  if (!read("shore_theme", nvs_get_u8(handle, "shore_theme", &settings.shore_theme))) settings.shore_theme = 0;
+  settings.shore_panorama = !read("shore_view", nvs_get_u8(handle, "shore_view", &panorama)) || panorama != 0;
   settings = validated(settings);
   return true;
 }
@@ -141,6 +148,9 @@ uint16_t StorageNvs::pendingMask() const {
   if (current_.volume != saved_.volume) pending |= tVolume;
   if (current_.timeout_s != saved_.timeout_s) pending |= tTimeout;
   if (current_.keep_awake != saved_.keep_awake) pending |= tAwake;
+  if (current_.shore_bay != saved_.shore_bay) pending |= tShoreBay;
+  if (current_.shore_theme != saved_.shore_theme) pending |= tShoreTheme;
+  if (current_.shore_panorama != saved_.shore_panorama) pending |= tShoreView;
   return pending;
 }
 
@@ -171,6 +181,9 @@ bool StorageNvs::commit(const Settings &values, uint16_t pending) const {
     if (result == ESP_OK && (pending & tVolume)) result = nvs_set_u8(handle, "volume", values.volume);
     if (result == ESP_OK && (pending & tTimeout)) result = nvs_set_u16(handle, "screen_s", values.timeout_s);
     if (result == ESP_OK && (pending & tAwake)) result = nvs_set_u8(handle, "usb_on", values.keep_awake);
+    if (result == ESP_OK && (pending & tShoreBay)) result = nvs_set_u8(handle, "shore_bay", values.shore_bay);
+    if (result == ESP_OK && (pending & tShoreTheme)) result = nvs_set_u8(handle, "shore_theme", values.shore_theme);
+    if (result == ESP_OK && (pending & tShoreView)) result = nvs_set_u8(handle, "shore_view", values.shore_panorama);
 
     // 2. 一次提交并关闭句柄
     if (result == ESP_OK) {

@@ -11,6 +11,7 @@
 #include "modules/log/log.hpp"
 #include "modules/display/screen_manager.hpp"
 #include "ui/pages/clock_page.hpp"
+#include "ui/pages/shore_clock_page.hpp"
 #include "ui/pages/settings_page.hpp"
 #include "ui/pages/time_sync_page.hpp"
 #include "ui/pages/alarm_edit_page.hpp"
@@ -53,9 +54,7 @@ void onClockTimer(lv_timer_t *) {
   }
 
   // 2. 首页可见时更新时钟
-  if (pageVisible() && lv_display_get_screen_active(lv_obj_get_display(pages[0])) == pages[0]) {
-    refreshClock();
-  }
+  if (pageVisible()) refreshHome();
 }
 
 // LVGL 识别到页面手势时，在 LVGL 任务中调用。
@@ -240,6 +239,7 @@ void navigateBack(bool home) {
   // 1. 扫码必须等网络清理结束，普通返回只取消当前子页
   auto *current = lv_display_get_screen_active(getDisplayHandles().display);
   if (current == pages[0] || TimeSyncPage::leave(home)) return;
+  if (ShoreClockPage::isActive()) return showClockPage();
   if (!home && (AlarmEditPage::cancel() || SettingsPage::back())) return;
 
   // 2. 先加载目标，随后删除独立屏，统一触发应用的退出回调
@@ -249,11 +249,16 @@ void navigateBack(bool home) {
 }
 
 void openShortcutApp() {
+  // 1. 快捷入口离开海岸后仍按普通应用规则返回六宫格
+  if (ShoreClockPage::isActive()) showFeaturePage();
+
+  // 2. 只从主页或功能页打开应用
   auto *current = lv_display_get_screen_active(getDisplayHandles().display);
   if (current == pages[0] || current == pages[1]) PomodoroApp::open();
 }
 
 void refreshHome() {
+  if (ShoreClockPage::isActive()) return ShoreClockPage::syncTime();
   if (lv_display_get_screen_active(getDisplayHandles().display) == pages[0]) refreshClock();
 }
 

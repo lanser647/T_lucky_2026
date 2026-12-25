@@ -12,6 +12,7 @@ SRCS
     "modules/display/screen_manager.cpp"
     "ui/system_controls.cpp"
     "ui/pages/clock_page.cpp"
+    "ui/pages/shore_clock_page.cpp"
     "ui/pages/about_page.cpp"
     "modules/file_system/file_system.cpp"
     "modules/audio/audio.cpp"
@@ -90,6 +91,7 @@ SRCS
     espressif__esp_codec_dev
     espressif__esp_lcd_co5300
     lvgl__lvgl
+    shore_ui
 )
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-missing-field-initializers)
 idf_component_get_property(LVGL_LIB lvgl__lvgl COMPONENT_LIB)

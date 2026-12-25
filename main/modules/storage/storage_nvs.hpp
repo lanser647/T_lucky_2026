@@ -15,11 +15,16 @@ struct Settings {
   uint8_t volume = 30;
   bool keep_awake = false;
   uint16_t timeout_s = 60;
+  uint8_t shore_bay = 0;
+  uint8_t shore_theme = 0;
+  bool shore_panorama = true;
 };
 
 constexpr uint16_t tScreenTimeouts[] = {15, 30, 60, 180, 300, 600, 0};
 
 inline Settings validated(Settings settings) {
+  if (settings.shore_bay > 2) settings.shore_bay = 0;
+  if (settings.shore_theme > 2) settings.shore_theme = 0;
   if (settings.brightness < 10 || settings.brightness > 100) settings.brightness = 30;
   if (settings.volume > 100) settings.volume = 30;
   for (auto seconds : tScreenTimeouts) {
