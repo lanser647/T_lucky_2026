@@ -1,15 +1,26 @@
 #pragma once
 
+#include <cstdint>
+
+#include "apps/pomodoro/pomodoro_timer.hpp"
+
 namespace t_lucky {
 
-// 以下入口和计时回调都在 LVGL 任务运行。
+// 除 flush() 在关机阶段由硬件任务调用外，其余入口与回调均在 LVGL 任务运行。
 class PomodoroApp {
 public:
   static void open();
   static void toggle();
-  static void reset();
+  static void finish();
   static void adjust(bool increase);
+  static bool setMode(PomodoroMode mode);
+  static bool selectItem(uint8_t item_id);
+  static uint8_t selectedItem();
+  static PomodoroState state();
+  static void onItemsUpdated();
   static void close();
+  static void prepareShutdown();
+  static bool flush();
 };
 
 }

@@ -4,81 +4,251 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#F8EFED">
-<title>T_lucky · 同步时间</title>
+<title>T_lucky · 扫码设置</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#f8efed;color:#48363c;font:16px/1.6 system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px 18px}
-main{width:min(100%,390px);text-align:center}
-header{color:#98636f;letter-spacing:.14em;font-size:14px;font-weight:650}
-h1{font-size:25px;letter-spacing:.04em;margin:12px 0 24px}
-article{background:#fffbfa;border-radius:28px;padding:28px 20px 22px;box-shadow:0 12px 44px #98636f0d}
-small{font-size:14px;color:#875461}
-time{display:block;font-size:clamp(36px,12vw,52px);font-variant-numeric:tabular-nums;font-weight:600;line-height:1.25;margin:8px 0 4px}
-#date{font-size:15px}
-button{display:block;width:100%;margin-top:26px;border:none;border-radius:20px;background:#98636f;color:white;font:inherit;font-size:18px;font-weight:600;min-height:56px;cursor:pointer}
+body{margin:0;background:#f8efed;color:#48363c;font:15px/1.55 system-ui,sans-serif;min-height:100vh;display:flex;justify-content:center;padding:22px 16px 36px}
+main{width:min(100%,410px)}
+header{text-align:center;color:#98636f;letter-spacing:.14em;font-size:13px;font-weight:650}
+h1{text-align:center;font-size:23px;letter-spacing:.04em;margin:8px 0 18px}
+section{background:#fffbfa;border-radius:24px;padding:20px 18px 18px;box-shadow:0 10px 36px #98636f0d;margin-bottom:16px}
+.head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
+h2{font-size:17px;margin:0}
+small{font-size:13px;color:#875461}
+.clock-box{text-align:center}
+time{display:block;font-size:clamp(34px,11vw,48px);font-variant-numeric:tabular-nums;font-weight:600;line-height:1.2;margin:6px 0 4px}
+#date{font-size:14px;color:#74545d}
+.rows{display:grid;gap:10px}
+.row{display:flex;align-items:center;gap:10px;background:#faf3f2;border-radius:14px;padding:8px 12px}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.row input{flex:1;min-width:0;border:none;background:transparent;color:#48363c;font:inherit;font-size:16px;outline:none}
+.cnt{font-size:12px;color:#98636f;font-variant-numeric:tabular-nums;flex:none}
+.cnt.over{color:#c93b4b;font-weight:600}
+button{display:block;width:100%;margin-top:16px;border:none;border-radius:16px;background:#98636f;color:#fff;font:inherit;font-size:16px;font-weight:600;min-height:48px;cursor:pointer}
 button:active{background:#804957}
-button:disabled{background:#ecd8d8;color:#48363c;cursor:default}
-p{font-size:15px;margin:22px 8px 0;min-height:3.2em;overflow-wrap:anywhere}
+button:disabled{background:#ecd8d8;color:#7a646a;cursor:default}
+button.finish{margin-top:6px;background:#5a3d45}
+button.finish:active{background:#432c33}
+.msg{font-size:13px;color:#74545d;margin:10px 4px 0;min-height:1.5em;text-align:center;overflow-wrap:anywhere}
+.msg.ok{color:#3c7a57}
+.msg.err{color:#c93b4b}
 </style>
 </head>
 <body>
 <main>
   <header>T_lucky</header>
-  <h1>同步手机时间</h1>
-  <article>
-    <small>北京时间 · UTC+8</small>
+  <h1>扫码设置</h1>
+
+  <section class="clock-box">
+    <div class="head"><h2>时间同步</h2><small>北京时间 · UTC+8</small></div>
     <time id="clock">--:--:--</time>
     <div id="date">读取手机时间中</div>
     <button id="sync" type="button">同步时间</button>
-  </article>
-  <p id="message" role="status" aria-live="polite">请核对上方时间，再点同步。<br>保持连接设备热点，无需互联网。</p>
+    <div id="time-msg" class="msg" role="status" aria-live="polite">保持连接设备热点，无需互联网。</div>
+  </section>
+
+  <section>
+    <div class="head"><h2>学习项目</h2><small>最多 6 个汉字</small></div>
+    <div id="rows" class="rows"></div>
+    <button id="save-items" type="button" disabled>保存学习项目</button>
+    <div id="items-msg" class="msg" role="status" aria-live="polite">正在读取设备中的学习项目…</div>
+  </section>
+
+  <button id="finish" class="finish" type="button">完成并断开连接</button>
+  <div id="finish-msg" class="msg" role="status" aria-live="polite">可完成全部修改后再点击断开。</div>
 </main>
 <script>
-const clock = document.getElementById('clock');
-const date = document.getElementById('date');
-const button = document.getElementById('sync');
-const message = document.getElementById('message');
-const pad = value => ('0' + value).slice(-2);
+const colors = ['#DC91A1','#94B3CF','#92B8A2','#E4B184','#B09BC9','#D6BC79','#86B8BC','#B5A7A9'];
+const clockEl = document.getElementById('clock');
+const dateEl = document.getElementById('date');
+const syncBtn = document.getElementById('sync');
+const timeMsg = document.getElementById('time-msg');
+const rowsEl = document.getElementById('rows');
+const saveBtn = document.getElementById('save-items');
+const itemsMsg = document.getElementById('items-msg');
+const finishBtn = document.getElementById('finish');
+const finishMsg = document.getElementById('finish-msg');
+const pad = v => ('0' + v).slice(-2);
+const inputs = [];
+const counts = [];
+let sessionClosed = false;
 
-function refresh() {
-  // 仅预览按北京时间显示，发给设备的仍是原始 Unix 秒。
-  const d = new Date(Date.now() + 8 * 3600000);
-  clock.textContent = [d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()].map(pad).join(':');
-  date.textContent = (d.getUTCMonth() + 1) + '月' + d.getUTCDate() + '日 · 周' + '日一二三四五六'[d.getUTCDay()];
+function setMsg(el, text, cls) {
+  el.textContent = text;
+  el.className = 'msg' + (cls ? ' ' + cls : '');
 }
-refresh();
-setInterval(refresh, 1000);
 
-button.onclick = function () {
-  if (button.disabled) return;
-  button.disabled = true;
-  button.textContent = '正在同步…';
-  message.textContent = '设备正在校验时钟，请保持连接。';
-  const request = new XMLHttpRequest();
-  request.open('POST', '/api/sync_time');
-  request.timeout = 8000;
-  request.setRequestHeader('Content-Type', 'text/plain');
-  request.setRequestHeader('X-Time-Sync', '1');
-  request.onload = function () {
-    if (request.status === 200 && request.responseText === 'ok') {
-      button.textContent = '同步成功';
-      message.textContent = '时间已保存。设备将关闭热点并返回时钟主页。';
-    } else if (request.status === 400 || request.status === 408) {
-      retry('请检查手机时间是否在 2024 至 2099 年内，再试一次。');
+function widthUnits(str) {
+  let w = 0;
+  for (const ch of str.trim()) {
+    w += ch.codePointAt(0) <= 0x7E ? 1 : 2;
+  }
+  return w;
+}
+
+function updateCounter(i) {
+  const w = widthUnits(inputs[i].value);
+  const chars = (w / 2).toFixed(w % 2 ? 1 : 0);
+  counts[i].textContent = chars + '/6';
+  counts[i].className = w > 12 || w === 0 ? 'cnt over' : 'cnt';
+}
+
+for (let i = 0; i < 8; i++) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  const dot = document.createElement('span');
+  dot.className = 'dot';
+  dot.style.background = colors[i];
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.maxLength = 12;
+  inp.placeholder = '学习项 ' + (i + 1);
+  const cnt = document.createElement('span');
+  cnt.className = 'cnt';
+  cnt.textContent = '0/6';
+  inp.oninput = () => updateCounter(i);
+  row.append(dot, inp, cnt);
+  rowsEl.appendChild(row);
+  inputs.push(inp);
+  counts.push(cnt);
+}
+
+function refreshClock() {
+  const d = new Date(Date.now() + 8 * 3600000);
+  clockEl.textContent = [d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()].map(pad).join(':');
+  dateEl.textContent = (d.getUTCMonth() + 1) + '月' + d.getUTCDate() + '日 · 周' + '日一二三四五六'[d.getUTCDay()];
+}
+refreshClock();
+setInterval(refreshClock, 1000);
+
+function loadItems() {
+  const req = new XMLHttpRequest();
+  req.open('GET', '/api/study_items');
+  req.timeout = 6000;
+  req.onload = function () {
+    if (req.status === 200) {
+      try {
+        const data = JSON.parse(req.responseText);
+        if (Array.isArray(data.items) && data.items.length === 8) {
+          for (let i = 0; i < 8; i++) {
+            inputs[i].value = data.items[i] || '';
+            updateCounter(i);
+          }
+          saveBtn.disabled = sessionClosed;
+          setMsg(itemsMsg, '修改任意项目后点击保存即可同步到设备。', '');
+          return;
+        }
+      } catch (e) {}
+    }
+    setMsg(itemsMsg, '读取学习项目失败，请刷新页面重试。', 'err');
+  };
+  req.onerror = req.ontimeout = () => setMsg(itemsMsg, '读取超时，请确认仍连接在设备热点。', 'err');
+  req.send();
+}
+loadItems();
+
+syncBtn.onclick = function () {
+  if (syncBtn.disabled || sessionClosed) return;
+  syncBtn.disabled = true;
+  syncBtn.textContent = '正在同步…';
+  setMsg(timeMsg, '设备正在校验时钟，请稍候。', '');
+  const req = new XMLHttpRequest();
+  req.open('POST', '/api/sync_time');
+  req.timeout = 8000;
+  req.setRequestHeader('Content-Type', 'text/plain');
+  req.setRequestHeader('X-Time-Sync', '1');
+  req.setRequestHeader('X-T-Lucky', '1');
+  req.onload = function () {
+    syncBtn.disabled = sessionClosed;
+    syncBtn.textContent = '同步时间';
+    if (req.status === 200 && req.responseText === 'ok') {
+      setMsg(timeMsg, '时间已同步！可继续编辑学习项目，或点击底部断开。', 'ok');
+    } else if (req.status === 400 || req.status === 408) {
+      setMsg(timeMsg, '请检查手机时间是否在 2024 至 2099 年内后重试。', 'err');
+    } else if (req.status === 409) {
+      setMsg(timeMsg, '本次扫码会话已结束，请在设备上重新打开。', 'err');
     } else {
-      button.textContent = '请重新扫码';
-      message.textContent = request.status === 500 ? '未能确认写入，请在设备上重试。' : '本次校时已结束，请查看设备。';
+      setMsg(timeMsg, '写入时钟失败，请重试。', 'err');
     }
   };
-  function retry(text) {
-    button.disabled = false;
-    button.textContent = '重新尝试';
-    message.textContent = text;
-  }
-  request.onerror = request.ontimeout = function () {
-    retry('没有收到回复，请先查看设备。若仍在等待扫码，请连接热点后重试。');
+  req.onerror = req.ontimeout = function () {
+    syncBtn.disabled = sessionClosed;
+    syncBtn.textContent = '同步时间';
+    setMsg(timeMsg, '未收到回复，请确认仍连接设备热点后重试。', 'err');
   };
-  request.send(String(Math.floor(Date.now() / 1000)));
+  req.send(String(Math.floor(Date.now() / 1000)));
+};
+
+saveBtn.onclick = function () {
+  if (saveBtn.disabled || sessionClosed) return;
+  const list = [];
+  for (let i = 0; i < 8; i++) {
+    const val = inputs[i].value.trim();
+    const w = widthUnits(val);
+    if (!val) {
+      setMsg(itemsMsg, '第 ' + (i + 1) + ' 项不能为空。', 'err');
+      inputs[i].focus();
+      return;
+    }
+    if (w > 12) {
+      setMsg(itemsMsg, '第 ' + (i + 1) + ' 项超过 6 个汉字上限。', 'err');
+      inputs[i].focus();
+      return;
+    }
+    list.push(val);
+  }
+  saveBtn.disabled = true;
+  saveBtn.textContent = '正在保存…';
+  setMsg(itemsMsg, '正在校验字符并写入设备…', '');
+  const req = new XMLHttpRequest();
+  req.open('POST', '/api/study_items');
+  req.timeout = 8000;
+  req.setRequestHeader('Content-Type', 'application/json; charset=utf-8');
+  req.setRequestHeader('X-T-Lucky', '1');
+  req.onload = function () {
+    saveBtn.disabled = sessionClosed;
+    saveBtn.textContent = '保存学习项目';
+    if (req.status === 200 && req.responseText === 'ok') {
+      setMsg(itemsMsg, '学习项目已保存并同步到设备！', 'ok');
+    } else if (req.status === 400) {
+      setMsg(itemsMsg, req.responseText || '包含字库不支持的字符或格式有误。', 'err');
+    } else if (req.status === 409) {
+      setMsg(itemsMsg, '本次扫码会话已结束，请在设备上重新打开。', 'err');
+    } else {
+      setMsg(itemsMsg, req.responseText || '保存失败，请重试。', 'err');
+    }
+  };
+  req.onerror = req.ontimeout = function () {
+    saveBtn.disabled = sessionClosed;
+    saveBtn.textContent = '保存学习项目';
+    setMsg(itemsMsg, '未收到回复，请确认仍连接设备热点后重试。', 'err');
+  };
+  req.send(JSON.stringify({ items: list }));
+};
+
+finishBtn.onclick = function () {
+  if (finishBtn.disabled || sessionClosed) return;
+  finishBtn.disabled = true;
+  finishBtn.textContent = '正在断开…';
+  const req = new XMLHttpRequest();
+  req.open('POST', '/api/finish');
+  req.timeout = 6000;
+  req.setRequestHeader('X-T-Lucky', '1');
+  req.onload = function () {
+    sessionClosed = true;
+    syncBtn.disabled = true;
+    saveBtn.disabled = true;
+    finishBtn.textContent = '已断开连接';
+    setMsg(finishMsg, '设备正在关闭热点，现在可以关闭此页面。', 'ok');
+  };
+  req.onerror = req.ontimeout = function () {
+    sessionClosed = true;
+    syncBtn.disabled = true;
+    saveBtn.disabled = true;
+    finishBtn.textContent = '已断开连接';
+    setMsg(finishMsg, '热点已断开，请查看设备屏幕。', 'ok');
+  };
+  req.send();
 };
 </script>
 </body>

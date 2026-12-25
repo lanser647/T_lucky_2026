@@ -1,14 +1,15 @@
 // Portal workflow inspired by Desk Buddy, Copyright 2026 Wulu, Apache-2.0.
-// Modified for T_lucky: phone-only sync, strict readback and serialized cleanup.
+// Modified for T_lucky: phone-only setup (time sync + study items), strict readback and serialized cleanup.
 #include "modules/time_sync/time_sync_service.hpp"
 
 #include <cstdio>
 #include <cstring>
 
-#include "modules/log/log.hpp"
+#include "apps/pomodoro/study_service.hpp"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "modules/log/log.hpp"
 #include "modules/time/time_service.hpp"
 
 namespace t_lucky {
@@ -20,11 +21,12 @@ constexpr int64_t tTimeoutUs = 180LL * 1000000;
 constexpr uint32_t tReplyGraceMs = 800;
 constexpr uint32_t tStackBytes = 7168;
 constexpr UBaseType_t tPriority = 4;
+constexpr size_t tMaxStudyBodyBytes = 1024;
 extern const char tPage[] asm("_binary_time_sync_html_start");
 
-esp_err_t reply(httpd_req_t *request, const char *status, const char *body) {
+esp_err_t replyWithType(httpd_req_t *request, const char *status, const char *type, const char *body) {
   httpd_resp_set_status(request, status);
-  httpd_resp_set_type(request, "text/plain; charset=utf-8");
+  httpd_resp_set_type(request, type);
   httpd_resp_set_hdr(request, "Cache-Control", "no-store");
   const auto sent = httpd_resp_sendstr(request, body);
   if (sent != ESP_OK) {
@@ -33,28 +35,44 @@ esp_err_t reply(httpd_req_t *request, const char *status, const char *body) {
   return sent;
 }
 
-esp_err_t readTimestamp(httpd_req_t *request, time_t &epoch_s) {
-  // 1. 2024 至 2099 的 Unix 秒恰好十位。拒绝跨站普通表单和超长正文
-  char body[10];
-  char marker[2]{};
-  if (request->content_len != sizeof(body) ||
-      httpd_req_get_hdr_value_str(request, "X-Time-Sync", marker, sizeof(marker)) != ESP_OK ||
-      std::strcmp(marker, "1") != 0) {
-    return ESP_ERR_INVALID_ARG;
-  }
+esp_err_t reply(httpd_req_t *request, const char *status, const char *body) {
+  return replyWithType(request, status, "text/plain; charset=utf-8", body);
+}
 
-  // 2. 分段读满，不接受断开、超时以及缺失字节
+bool hasHeaderMarker(httpd_req_t *request, const char *name) {
+  char marker[2]{};
+  return httpd_req_get_hdr_value_str(request, name, marker, sizeof(marker)) == ESP_OK &&
+         std::strcmp(marker, "1") == 0;
+}
+
+esp_err_t readExactBody(httpd_req_t *request, char *buffer, size_t length) {
   const auto start_us = esp_timer_get_time();
   size_t offset = 0;
-  while (offset < sizeof(body)) {
-    const int count = httpd_req_recv(request, body + offset, sizeof(body) - offset);
+  while (offset < length) {
+    const int count = httpd_req_recv(request, buffer + offset, length - offset);
     if (count == HTTPD_SOCK_ERR_TIMEOUT || esp_timer_get_time() - start_us > 3000000) {
       return ESP_ERR_TIMEOUT;
     }
     if (count <= 0) {
       return ESP_FAIL;
     }
-    offset += count;
+    offset += static_cast<size_t>(count);
+  }
+  return ESP_OK;
+}
+
+esp_err_t readTimestamp(httpd_req_t *request, time_t &epoch_s) {
+  // 1. 2024 至 2099 的 Unix 秒恰好十位。拒绝跨站普通表单和超长正文
+  char body[10];
+  if (request->content_len != sizeof(body) ||
+      (!hasHeaderMarker(request, "X-Time-Sync") && !hasHeaderMarker(request, "X-T-Lucky"))) {
+    return ESP_ERR_INVALID_ARG;
+  }
+
+  // 2. 分段读满，不接受断开、超时以及缺失字节
+  const auto read_err = readExactBody(request, body, sizeof(body));
+  if (read_err != ESP_OK) {
+    return read_err;
   }
 
   // 3. 逐字节解析，无符号位、空格、小数或嵌入的 NUL
@@ -123,11 +141,14 @@ void TimeSyncService::start() {
 void TimeSyncService::cancel() {
   {
     std::lock_guard lock(mutex_);
-    if (state_ != State::Starting && state_ != State::Waiting) {
+    if (state_ == State::Starting || state_ == State::Waiting) {
+      result_ = State::Cancelled;
+      state_ = State::Stopping;
+    } else if (state_ == State::Syncing) {
+      result_ = State::Cancelled;
+    } else {
       return;
     }
-    result_ = State::Cancelled;
-    state_ = State::Stopping;
   }
   TL_LOGI("Cancel requested, state=Stopping");
 }
@@ -198,7 +219,7 @@ esp_err_t TimeSyncService::startPortal() {
     return ESP_OK;
   }
 
-  // 2. 绑定本地 DNS，注册网页和校时路由
+  // 2. 绑定本地 DNS，注册网页和接口路由
   const auto dns_result = dns_.start(WifiService::tApAddress);
   if (dns_result != ESP_OK) {
     return dns_result;
@@ -208,8 +229,17 @@ esp_err_t TimeSyncService::startPortal() {
 }
 
 esp_err_t TimeSyncService::registerRoutes() {
-  // 1. 写入路由仅接受 POST
-  const auto result = http_.registerHandler("/api/sync_time", HTTP_POST, onTimeRequest, this);
+  // 1. 所有精确 /api/* 路由必须注册在通配 GET /* 之前
+  esp_err_t result = http_.registerHandler("/api/sync_time", HTTP_POST, onTimeRequest, this);
+  if (result == ESP_OK) {
+    result = http_.registerHandler("/api/study_items", HTTP_GET, onStudyItemsGet, this);
+  }
+  if (result == ESP_OK) {
+    result = http_.registerHandler("/api/study_items", HTTP_POST, onStudyItemsPost, this);
+  }
+  if (result == ESP_OK) {
+    result = http_.registerHandler("/api/finish", HTTP_POST, onFinishRequest, this);
+  }
   if (result != ESP_OK) {
     return result;
   }
@@ -221,7 +251,7 @@ esp_err_t TimeSyncService::registerRoutes() {
 TimeSyncState TimeSyncService::waitForResult() {
   bool dns_ok = true;
   for (;;) {
-    // 1. 截止时间只限制提交前的等待，不打断已开始的写入
+    // 1. 截止时间只限制空闲等待，不打断已开始的写入
     State result;
     {
       std::lock_guard lock(mutex_);
@@ -229,7 +259,7 @@ TimeSyncState TimeSyncService::waitForResult() {
         state_ = State::Stopping;
         return dns_ok ? State::Timeout : State::Failed;
       }
-      result = result_;
+      result = (state_ == State::Stopping) ? result_ : State::Idle;
     }
 
     // 2. HTTP 已完成发送尝试，给 TCP 留出传输时间
@@ -324,6 +354,34 @@ bool TimeSyncService::beginSync() {
   return true;
 }
 
+void TimeSyncService::resumeWaiting(bool extend_deadline) {
+  std::lock_guard lock(mutex_);
+  if (state_ != State::Syncing) {
+    return;
+  }
+  if (result_ != State::Idle) {
+    state_ = State::Stopping;
+    return;
+  }
+  if (extend_deadline) {
+    deadline_us_ = esp_timer_get_time() + tTimeoutUs;
+  }
+  state_ = State::Waiting;
+}
+
+bool TimeSyncService::isSessionOpen() const {
+  std::lock_guard lock(mutex_);
+  return (state_ == State::Waiting || state_ == State::Syncing) &&
+         esp_timer_get_time() < deadline_us_;
+}
+
+void TimeSyncService::extendDeadline() {
+  std::lock_guard lock(mutex_);
+  if (state_ == State::Waiting || state_ == State::Syncing) {
+    deadline_us_ = esp_timer_get_time() + tTimeoutUs;
+  }
+}
+
 void TimeSyncService::finishSync(TimeSyncState result) {
   std::lock_guard lock(mutex_);
   result_ = result;
@@ -331,7 +389,7 @@ void TimeSyncService::finishSync(TimeSyncState result) {
 }
 
 esp_err_t TimeSyncService::onTimeRequest(httpd_req_t *request) {
-  // 1. 在 HTTPD 任务内读取本次请求，错误时关闭连接，避免继续排空长请求体
+  // 1. 在 HTTPD 任务内读取时间戳，错误时关闭连接
   constexpr const char *tTag = "TL:HTTP";
   TL_LOGI("POST /api/sync_time");
   TL_LOGD("Request length=%zu", request->content_len);
@@ -353,23 +411,99 @@ esp_err_t TimeSyncService::onTimeRequest(httpd_req_t *request) {
     TL_LOGW("Timestamp outside supported dates or timezone unavailable");
     return reply(request, "400 Bad Request", "invalid");
   }
-  TL_LOGD("Unix seconds=%lld", static_cast<long long>(epoch_s));
   if (!service.beginSync()) {
-    TL_LOGW("Expired or duplicate submission");
+    TL_LOGW("Expired or busy submission");
     return reply(request, "409 Conflict", "closed");
   }
 
-  // 3. 不持会话锁写时钟，成功和失败都先向手机回复
+  // 3. 写入时钟并同步学习日，成功后顺延 180s 超时且不关闭热点
   TL_LOGI("Sync accepted, state=Syncing");
   const bool saved = TimeService::instance().setTime(epoch_s) == ESP_OK;
+  if (saved) {
+    StudyService::instance().syncDay();
+    service.time_sync_seq_.fetch_add(1, std::memory_order_relaxed);
+  }
   const auto sent = saved ? reply(request, "200 OK", "ok")
                           : reply(request, "500 Internal Server Error", "clock");
   if (sent == ESP_OK) {
     TL_LOGI("Sync response sent, status=%d", saved ? 200 : 500);
   }
+  service.resumeWaiting(saved);
+  return sent;
+}
 
-  // 4. 通知管理任务收尾，HTTP 回调不能等待自身退出
-  service.finishSync(saved ? State::Success : State::Failed);
+esp_err_t TimeSyncService::onStudyItemsGet(httpd_req_t *request) {
+  // 1. 仅在会话存活时返回当前 8 个学习项目
+  constexpr const char *tTag = "TL:HTTP";
+  TL_LOGI("GET /api/study_items");
+  auto &service = *static_cast<TimeSyncService *>(request->user_ctx);
+  if (request->content_len) {
+    return reply(request, "400 Bad Request", "invalid");
+  }
+  if (!service.isSessionOpen()) {
+    return reply(request, "409 Conflict", "closed");
+  }
+
+  // 2. 序列化为 JSON 返回手机端表单
+  char json[512];
+  if (!formatStudyItemsJson(StudyService::instance().items(), json, sizeof(json))) {
+    return reply(request, "500 Internal Server Error", "format");
+  }
+  return replyWithType(request, "200 OK", "application/json; charset=utf-8", json);
+}
+
+esp_err_t TimeSyncService::onStudyItemsPost(httpd_req_t *request) {
+  // 1. 校验自定义请求头与正文长度，防止跨站表单或超长请求
+  constexpr const char *tTag = "TL:HTTP";
+  TL_LOGI("POST /api/study_items");
+  auto &service = *static_cast<TimeSyncService *>(request->user_ctx);
+  if (!hasHeaderMarker(request, "X-T-Lucky") ||
+      request->content_len == 0 || request->content_len > tMaxStudyBodyBytes) {
+    reply(request, "400 Bad Request", "请求格式或长度无效");
+    return ESP_FAIL;
+  }
+  if (!service.isSessionOpen()) {
+    return reply(request, "409 Conflict", "closed");
+  }
+
+  // 2. 完整读取请求体
+  char body[tMaxStudyBodyBytes + 1];
+  const auto read_err = readExactBody(request, body, request->content_len);
+  if (read_err != ESP_OK) {
+    if (read_err == ESP_ERR_TIMEOUT) {
+      reply(request, "408 Request Timeout", "timeout");
+    }
+    return ESP_FAIL;
+  }
+  body[request->content_len] = '\0';
+
+  // 3. 校验长度与 GB2312 字库并落盘，成功后顺延 180s 会话超时
+  char err_msg[96]{};
+  bool storage_error = false;
+  if (!StudyService::instance().updateItemsFromJson(body, request->content_len, err_msg,
+                                                    sizeof(err_msg), storage_error)) {
+    TL_LOGW("Study items rejected: %s", err_msg);
+    return reply(request, storage_error ? "500 Internal Server Error" : "400 Bad Request", err_msg);
+  }
+  service.extendDeadline();
+  service.study_items_seq_.fetch_add(1, std::memory_order_relaxed);
+  return reply(request, "200 OK", "ok");
+}
+
+esp_err_t TimeSyncService::onFinishRequest(httpd_req_t *request) {
+  // 1. 校验自定义头后显式结束本次扫码设置会话
+  constexpr const char *tTag = "TL:HTTP";
+  TL_LOGI("POST /api/finish");
+  auto &service = *static_cast<TimeSyncService *>(request->user_ctx);
+  if (!hasHeaderMarker(request, "X-T-Lucky") || request->content_len > 16) {
+    reply(request, "400 Bad Request", "invalid");
+    return ESP_FAIL;
+  }
+  if (!service.beginSync()) {
+    return reply(request, "409 Conflict", "closed");
+  }
+  const auto sent = reply(request, "200 OK", "ok");
+  service.finishSync(State::Success);
   return sent;
 }
 

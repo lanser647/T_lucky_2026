@@ -28,7 +28,7 @@ struct Entry {
 constexpr Entry tEntries[] = {
   {"屏幕管理", "", LV_SYMBOL_IMAGE, 0xF9E5D1, 0xA86F41},
   {"声音管理", "", LV_SYMBOL_VOLUME_MAX, 0xF5DDE3, 0xA55C70},
-  {"扫码校时", "北京时间", LV_SYMBOL_WIFI, 0xDBE7EF, 0x57788D},
+  {"扫码设置", "校时 · 学习项", LV_SYMBOL_WIFI, 0xDBE7EF, 0x57788D},
   {"按键说明", "实体按键", LV_SYMBOL_KEYBOARD, 0xEAE0F2, 0x836497},
   {"关于设备", "T_lucky", LV_SYMBOL_LIST, 0xDCEBE1, 0x527F70},
 };

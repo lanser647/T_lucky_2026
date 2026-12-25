@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "apps/game_2048/game_2048_app.hpp"
+#include "apps/pomodoro/pomodoro_app.hpp"
 #include "modules/button/button_service.hpp"
 #include "modules/display/display.hpp"
 #include "modules/display/screen_manager.hpp"
@@ -225,8 +226,13 @@ void screenOff() {
 
 void onCancel(lv_event_t *) { closeCover("cancel"); }
 
+bool flushAppsBeforePowerOff() {
+  return Game2048App::flush() && PomodoroApp::flush();
+}
+
 void onConfirm(lv_event_t *) {
-  if (!requestPower(reboot, Game2048App::flush)) return;
+  PomodoroApp::prepareShutdown();
+  if (!requestPower(reboot, flushAppsBeforePowerOff)) return;
   lv_obj_clean(cover);
   auto *title = createLabel(cover, reboot ? "正在重启" : "正在关机", &ui_zh_20, currentTheme().text);
   if (title) lv_obj_center(title);

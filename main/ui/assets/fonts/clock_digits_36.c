@@ -3,7 +3,7 @@
 /*******************************************************************************
  * Size: 36 px
  * Bpp: 4
- * Opts: --font NotoSansCJKsc-Bold.otf --size 36 --bpp 4 --no-compress --format lvgl --lv-include lvgl.h --range 0x0030,0x0031,0x0032,0x0033,0x0034,0x0035,0x0036,0x0037,0x0038,0x0039,0x003A -o clock_digits_36.c
+ * Opts: --font NotoSansCJKsc-Bold.otf --size 36 --bpp 4 --no-compress --format lvgl --lv-include lvgl.h --range 0x0030-0x003A -o clock_digits_36.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE

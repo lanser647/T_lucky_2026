@@ -22,6 +22,7 @@
 #include "ui/pages/blessing_page.hpp"
 #include "ui/pages/boot_page.hpp"
 #include "ui/pages/clock_page.hpp"
+#include "ui/pages/pomodoro_page.hpp"
 #include "ui/pages/settings_page.hpp"
 #include "ui/pages/shore_clock_page.hpp"
 #include "ui/pages/time_sync_page.hpp"
@@ -361,7 +362,7 @@ void navigateBack(bool home) {
   auto *current = lv_display_get_screen_active(getDisplayHandles().display);
   if (TimeSyncPage::leave(home)) return;
   if (ShoreClockPage::isActive()) return ShoreClockPage::close();
-  if (!home && (AlarmEditPage::cancel() || SettingsPage::back())) return;
+  if (!home && (AlarmEditPage::cancel() || SettingsPage::back() || PomodoroPage::back())) return;
 
   // 3. 在桌面六宫格时滑回时钟页；子页按 home 进时钟页，否则回六宫格并销毁子页
   if (current == desktop.screen) {

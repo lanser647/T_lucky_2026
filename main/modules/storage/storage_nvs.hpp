@@ -22,6 +22,8 @@ struct Settings {
   uint8_t ui_theme = 0;        // 0=粉(默认), 1=荒
   bool rotation_locked = false;
   uint8_t screen_rotation = 0; // 0..3 -> 0°/90°/180°/270°
+  uint8_t study_item = 0;      // 0..7 番茄钟当前学习项
+  uint8_t pomodoro_mode = 0;   // 0=倒计时, 1=正计时
 };
 
 constexpr uint16_t tScreenTimeouts[] = {15, 30, 60, 180, 300, 600, 0};
@@ -31,6 +33,8 @@ inline Settings validated(Settings settings) {
   if (settings.shore_theme > 2) settings.shore_theme = 0;
   if (settings.ui_theme > 1) settings.ui_theme = 0;
   if (settings.screen_rotation > 3) settings.screen_rotation = 0;
+  if (settings.study_item > 7) settings.study_item = 0;
+  if (settings.pomodoro_mode > 1) settings.pomodoro_mode = 0;
   if (settings.brightness < 10 || settings.brightness > 100) settings.brightness = 30;
   if (settings.volume > 100) settings.volume = 30;
   for (auto seconds : tScreenTimeouts) {
@@ -65,13 +69,13 @@ private:
   Settings current_{};
   Settings saved_{};
   Settings frozen_{};
-  uint16_t frozen_mask_ = 0;
+  uint32_t frozen_mask_ = 0;
   bool frozen_ok_ = false;
   bool paused_ = false;
-  uint16_t pendingMask() const;
-  bool commit(const Settings &values, uint16_t pending) const;
+  uint32_t pendingMask() const;
+  bool commit(const Settings &values, uint32_t pending) const;
   bool available_ = false;
-  uint16_t retry_mask_ = 0;
+  uint32_t retry_mask_ = 0;
   bool save_on_exit_only_ = false;
 };
 

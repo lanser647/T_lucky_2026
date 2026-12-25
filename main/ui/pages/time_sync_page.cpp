@@ -6,6 +6,7 @@
 #include "modules/time_sync/time_sync_service.hpp"
 #include "ui/assets/fonts/ui_fonts.h"
 #include "ui/page_widgets.hpp"
+#include "ui/toast.hpp"
 #include "ui/ui.hpp"
 
 namespace t_lucky {
@@ -14,7 +15,7 @@ namespace {
 using State = TimeSyncState;
 constexpr const char *tTag = "TL:UI";
 constexpr uint32_t tPollMs = 150;
-constexpr uint32_t tSuccessMs = 1500;
+constexpr uint32_t tSuccessMs = 1200;
 
 // 仅 LVGL 线程读写，覆盖层销毁时整组清空。
 struct SyncView {
@@ -27,8 +28,11 @@ struct SyncView {
   lv_obj_t *message;
   lv_obj_t *retry;
   lv_timer_t *timer;
+  void (*on_items_updated)();
   State displayed;
   uint32_t success_ms;
+  uint32_t seen_time_seq;
+  uint32_t seen_items_seq;
   bool leaving;
   bool home;
 };
@@ -91,7 +95,7 @@ bool createInstructions() {
   // 3. 保留手动加入和手动打开网页的路径
   view.prompt = createLabel(panel, "扫码连接热点", &ui_zh_20, theme.text);
   auto *ssid = createLabel(panel, WifiService::tApSsid, &ui_zh_20, theme.text);
-  auto *hint = createLabel(panel, "在网页点「同步时间」", &ui_zh_20, theme.accent_soft);
+  auto *hint = createLabel(panel, "在网页同步时间或编辑学习项", &ui_zh_20, theme.accent_soft);
   auto *url = createLabel(panel, "", &ui_zh_20, theme.accent_soft);
   if (!view.prompt || !ssid || !hint || !url) {
     return false;
@@ -171,7 +175,7 @@ void displayStatus(State state) {
     case State::Stopping: showMessage("正在关闭热点", false); break;
     case State::Success:
       view.success_ms = lv_tick_get();
-      showMessage("校时成功", false);
+      showMessage("设置已完成", false);
       break;
     case State::Failed: showMessage("校时失败", true); break;
     case State::Timeout: showMessage("等待超时", true); break;
@@ -181,8 +185,26 @@ void displayStatus(State state) {
 }
 
 void onStatusTimer(lv_timer_t *) {
-  // 1. 主动返回时等后台收尾，不在点击回调中删除按钮
-  const auto state = TimeSyncService::instance().status();
+  auto &svc = TimeSyncService::instance();
+
+  // 1. 检测校时与学习项保存事件，即时通知原页并弹 Toast
+  const uint32_t time_seq = svc.timeSyncSeq();
+  if (time_seq != view.seen_time_seq) {
+    view.seen_time_seq = time_seq;
+    refreshHome();
+    Toast::show("时间已同步");
+  }
+  const uint32_t items_seq = svc.studyItemsSeq();
+  if (items_seq != view.seen_items_seq) {
+    view.seen_items_seq = items_seq;
+    if (view.on_items_updated) {
+      view.on_items_updated();
+    }
+    Toast::show("学习项目已更新");
+  }
+
+  // 2. 主动返回时等后台收尾，不在点击回调中删除按钮
+  const auto state = svc.status();
   if (state == State::CleanupFailed) {
     view.leaving = false;
     view.home = false;
@@ -196,15 +218,13 @@ void onStatusTimer(lv_timer_t *) {
     return;
   }
 
-  // 2. 刷新状态或等待成功提示结束
+  // 3. 刷新状态或等待完成提示结束后返回原页面
   if (state != view.displayed) {
     displayStatus(state);
   }
   if (state == State::Success && lv_tick_elaps(view.success_ms) >= tSuccessMs) {
-    auto *settings = lv_obj_get_screen(view.layer);
-    showClockPage();
-    TL_LOGI("Clock page refreshed");
-    lv_obj_delete(settings);
+    lv_obj_delete(view.layer);
+    TL_LOGI("Portal overlay closed");
   }
 }
 
@@ -222,12 +242,12 @@ bool TimeSyncPage::leave(bool home) {
   return true;
 }
 
-bool TimeSyncPage::open(lv_obj_t *settings) {
-  // 1. 创建覆盖层，阻止触摸落入下层的设置按钮
-  if (view.layer) {
+bool TimeSyncPage::open(lv_obj_t *parent, void (*on_items_updated)()) {
+  // 1. 创建覆盖层，阻止触摸落入下层页面
+  if (view.layer || !parent) {
     return false;
   }
-  view.layer = lv_obj_create(settings);
+  view.layer = lv_obj_create(parent);
   if (!view.layer) {
     return false;
   }
@@ -242,8 +262,11 @@ bool TimeSyncPage::open(lv_obj_t *settings) {
   }
 
   // 2. 先建完整页面，任何失败都不启动网络
+  view.on_items_updated = on_items_updated;
+  view.seen_time_seq = TimeSyncService::instance().timeSyncSeq();
+  view.seen_items_seq = TimeSyncService::instance().studyItemsSeq();
   view.back = createAction(view.layer, "返回", 90, 48, onBackClicked);
-  auto *title = createLabel(view.layer, "扫码校时", &ui_zh_20, theme.text);
+  auto *title = createLabel(view.layer, "扫码设置", &ui_zh_20, theme.text);
   if (!view.back || !title || !createInstructions() || !createStatusCard()) {
     lv_obj_delete(view.layer);
     return false;
@@ -257,7 +280,7 @@ bool TimeSyncPage::open(lv_obj_t *settings) {
     lv_obj_delete(view.layer);
     return false;
   }
-  TL_LOGI("Sync page opened");
+  TL_LOGI("Portal setup page opened");
   TimeSyncService::instance().start();
   return true;
 }

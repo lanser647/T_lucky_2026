@@ -10,22 +10,24 @@ namespace {
 constexpr const char *tTag = "TL:Storage";
 constexpr const char *tNamespace = "t_lucky";
 constexpr uint32_t tSavePeriodMs = 15000;
-constexpr uint8_t tMerit = 1 << 0;
-constexpr uint8_t tFocus = 1 << 1;
-constexpr uint8_t tMode = 1 << 2;
-constexpr uint8_t tCountdown = 1 << 4;
-constexpr uint8_t tSound = 1 << 3;
-constexpr uint16_t tBrightness = 1 << 5;
-constexpr uint16_t tVolume = 1 << 6;
-constexpr uint16_t tTimeout = 1 << 7;
-constexpr uint16_t tAwake = 1 << 8;
-constexpr uint16_t tShoreBay = 1 << 9;
-constexpr uint16_t tShoreTheme = 1 << 10;
-constexpr uint16_t tShoreView = 1 << 11;
-constexpr uint16_t tBootBlessing = 1 << 12;
-constexpr uint16_t tUiTheme = 1 << 13;
-constexpr uint16_t tRotLock = 1 << 14;
-constexpr uint16_t tRotDir = 1 << 15;
+constexpr uint32_t tMerit = 1U << 0;
+constexpr uint32_t tFocus = 1U << 1;
+constexpr uint32_t tMode = 1U << 2;
+constexpr uint32_t tSound = 1U << 3;
+constexpr uint32_t tCountdown = 1U << 4;
+constexpr uint32_t tBrightness = 1U << 5;
+constexpr uint32_t tVolume = 1U << 6;
+constexpr uint32_t tTimeout = 1U << 7;
+constexpr uint32_t tAwake = 1U << 8;
+constexpr uint32_t tShoreBay = 1U << 9;
+constexpr uint32_t tShoreTheme = 1U << 10;
+constexpr uint32_t tShoreView = 1U << 11;
+constexpr uint32_t tBootBlessing = 1U << 12;
+constexpr uint32_t tUiTheme = 1U << 13;
+constexpr uint32_t tRotLock = 1U << 14;
+constexpr uint32_t tRotDir = 1U << 15;
+constexpr uint32_t tStudyItem = 1U << 16;
+constexpr uint32_t tPomoMode = 1U << 17;
 lv_timer_t *save_timer = nullptr;
 
 void onSaveTimer(lv_timer_t *) {
@@ -83,6 +85,8 @@ bool readSettings(nvs_handle_t handle, Settings &settings) {
   uint8_t rot_lock = 0;
   settings.rotation_locked = read("rot_lock", nvs_get_u8(handle, "rot_lock", &rot_lock)) && rot_lock != 0;
   if (!read("rot_dir", nvs_get_u8(handle, "rot_dir", &settings.screen_rotation))) settings.screen_rotation = 0;
+  if (!read("study_id", nvs_get_u8(handle, "study_id", &settings.study_item))) settings.study_item = 0;
+  if (!read("pomo_mode", nvs_get_u8(handle, "pomo_mode", &settings.pomodoro_mode))) settings.pomodoro_mode = 0;
   settings = validated(settings);
   return true;
 }
@@ -137,8 +141,8 @@ void StorageNvs::update(Settings settings) {
   }
 }
 
-uint16_t StorageNvs::pendingMask() const {
-  uint16_t pending = retry_mask_;
+uint32_t StorageNvs::pendingMask() const {
+  uint32_t pending = retry_mask_;
   if (current_.countdown_s != saved_.countdown_s) {
     pending |= tCountdown;
   }
@@ -165,10 +169,12 @@ uint16_t StorageNvs::pendingMask() const {
   if (current_.ui_theme != saved_.ui_theme) pending |= tUiTheme;
   if (current_.rotation_locked != saved_.rotation_locked) pending |= tRotLock;
   if (current_.screen_rotation != saved_.screen_rotation) pending |= tRotDir;
+  if (current_.study_item != saved_.study_item) pending |= tStudyItem;
+  if (current_.pomodoro_mode != saved_.pomodoro_mode) pending |= tPomoMode;
   return pending;
 }
 
-bool StorageNvs::commit(const Settings &values, uint16_t pending) const {
+bool StorageNvs::commit(const Settings &values, uint32_t pending) const {
   if (!pending) return true;
   if (!available_) return false;
 
@@ -202,6 +208,8 @@ bool StorageNvs::commit(const Settings &values, uint16_t pending) const {
     if (result == ESP_OK && (pending & tUiTheme)) result = nvs_set_u8(handle, "ui_theme", values.ui_theme);
     if (result == ESP_OK && (pending & tRotLock)) result = nvs_set_u8(handle, "rot_lock", values.rotation_locked);
     if (result == ESP_OK && (pending & tRotDir)) result = nvs_set_u8(handle, "rot_dir", values.screen_rotation);
+    if (result == ESP_OK && (pending & tStudyItem)) result = nvs_set_u8(handle, "study_id", values.study_item);
+    if (result == ESP_OK && (pending & tPomoMode)) result = nvs_set_u8(handle, "pomo_mode", values.pomodoro_mode);
 
     // 2. 一次提交并关闭句柄
     if (result == ESP_OK) {
