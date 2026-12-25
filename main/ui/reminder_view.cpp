@@ -17,7 +17,7 @@ namespace t_lucky {
 namespace {
 
 constexpr const char *tTag = "TL:Reminder";
-constexpr int64_t tRingUs = 60000000;
+constexpr int64_t tRingUs = 90000000;
 struct ReminderView {
   lv_display_t *display;
   lv_indev_t *touch;
@@ -25,6 +25,7 @@ struct ReminderView {
   lv_obj_t *layer;
   lv_obj_t *digits;
   int64_t stop_us;
+  AlarmTone tone;
   bool countdown;
   bool announced;
   bool error;
@@ -60,6 +61,7 @@ void onDismiss(lv_event_t *) {
   if (view.stop_us) {
     stopRing(false);
   } else {
+    SoundService::instance().stopCountdown();
     view.countdown = false;
     view.announced = false;
     removeLayer();
@@ -73,15 +75,17 @@ bool createLayer(bool alarm) {
   if (!layer) {
     return false;
   }
-  styleSurface(layer, tBackgroundColor, 0);
+  const auto &theme = currentTheme();
+  styleSurface(layer, theme.bg, 0);
   lv_obj_set_size(layer, 480, 480);
   lv_obj_add_flag(layer, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_flag(layer, LV_OBJ_FLAG_PRESS_LOCK);
   lv_obj_remove_flag(layer, LV_OBJ_FLAG_GESTURE_BUBBLE);
 
   // 2. 仅保留时间、提示和关闭操作
-  auto *digits = createLabel(layer, alarm ? "--:--" : "00:00:00", &clock_digits_76, tTextColor);
-  auto *message = createLabel(layer, alarm ? "起床啦静静静~" : "时间到啦~", &ui_zh_20, tAccentColor);
+  const char *alarm_text = view.tone == AlarmTone::Gentle ? "到点儿了到点儿了！" : "起床啦静静静~";
+  auto *digits = createLabel(layer, alarm ? "--:--" : "00:00:00", &clock_digits_76, theme.text);
+  auto *message = createLabel(layer, alarm ? alarm_text : "时间到啦~", &ui_zh_20, theme.accent_soft);
   auto *close = createAction(layer, alarm ? "关闭闹钟" : "知道啦", 272, 68, onDismiss);
   if (!digits || !message || !close) {
     lv_obj_delete(layer);
@@ -91,7 +95,7 @@ bool createLayer(bool alarm) {
   lv_obj_align(message, LV_ALIGN_CENTER, 0, 4);
   lv_obj_align(close, LV_ALIGN_CENTER, 0, 115);
   lv_obj_set_style_radius(close, 34, 0);
-  lv_obj_set_style_bg_color(close, lv_color_hex(0xDCA8B5), 0);
+  lv_obj_set_style_bg_color(close, lv_color_hex(theme.primary), 0);
   view.layer = layer;
   view.digits = digits;
   return true;
@@ -113,11 +117,13 @@ void checkReminders() {
   if (powerStage() != PowerStage::Idle) return;
   // 1. 先收取闹钟，保留尚未确认的倒计时，连续两次闹钟重新计算静音期限
   const auto now = esp_timer_get_time();
-  if (AlarmService::instance().takeRing()) {
+  AlarmTone tone = AlarmTone::Energetic;
+  if (AlarmService::instance().takeRing(tone)) {
     removeLayer();
+    view.tone = tone;
     view.stop_us = now + tRingUs;
-    const bool audio = SoundService::instance().startAlarm();
-    TL_LOGI("Alarm started, audio=%d", audio);
+    const bool audio = SoundService::instance().startAlarm(tone);
+    TL_LOGI("Alarm started, tone=%u audio=%d", unsigned(tone), audio);
   } else if (view.stop_us && now >= view.stop_us) {
     stopRing(true);
   }

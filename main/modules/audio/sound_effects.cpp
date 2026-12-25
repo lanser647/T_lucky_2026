@@ -12,6 +12,22 @@ constexpr float tTwoPi = 6.28318530718f;
 constexpr size_t tFramesPerMs = tEffectSampleRateHz / 1000;
 constexpr size_t tChangeFrame = 120 * tFramesPerMs;
 constexpr size_t tReleaseFrames = 2 * tFramesPerMs;
+extern const uint8_t tEnergeticStart[] asm("_binary_alarm_energetic_pcm_start");
+extern const uint8_t tEnergeticEnd[] asm("_binary_alarm_energetic_pcm_end");
+extern const uint8_t tGentleStart[] asm("_binary_alarm_gentle_pcm_start");
+extern const uint8_t tGentleEnd[] asm("_binary_alarm_gentle_pcm_end");
+
+void ringtoneRange(AlarmTone tone, const uint8_t *&start, size_t &frames) {
+  const uint8_t *end = nullptr;
+  if (tone == AlarmTone::Gentle) {
+    start = tGentleStart;
+    end = tGentleEnd;
+  } else {
+    start = tEnergeticStart;
+    end = tEnergeticEnd;
+  }
+  frames = end > start ? static_cast<size_t>(end - start) / sizeof(int16_t) : 0;
+}
 
 size_t effectFrames(SoundEffect effect) {
   switch (effect) {
@@ -62,6 +78,35 @@ size_t renderEffect(SoundEffect effect, size_t first_frame, int16_t *pcm, size_t
       value *= static_cast<float>(end - frame - 1) / tReleaseFrames;
     }
     const auto sample = static_cast<int16_t>(std::clamp(value, -1.0f, 1.0f) * 22000.0f);
+    pcm[2 * i] = sample;
+    pcm[2 * i + 1] = sample;
+  }
+  return frames;
+}
+
+size_t ringtoneFrames(AlarmTone tone) {
+  const uint8_t *start = nullptr;
+  size_t total = 0;
+  ringtoneRange(tone, start, total);
+  return total;
+}
+
+size_t readRingtoneChunk(AlarmTone tone, size_t first_frame, int16_t *pcm, size_t capacity_frames) {
+  // 1. 直接按偏移读取 Flash 常量区，末块不足 256 帧时按实际帧数返回
+  const uint8_t *start = nullptr;
+  size_t total = 0;
+  ringtoneRange(tone, start, total);
+  if (!pcm || first_frame >= total) {
+    return 0;
+  }
+  const size_t frames = std::min(capacity_frames, total - first_frame);
+
+  // 2. 按小端字节拼装 16-bit 采样并扩为交错双声道，避免对齐风险和整段 RAM 拷贝
+  const uint8_t *cursor = start + first_frame * sizeof(int16_t);
+  for (size_t i = 0; i < frames; ++i) {
+    const auto raw = static_cast<uint16_t>(cursor[2 * i]) |
+                     (static_cast<uint16_t>(cursor[2 * i + 1]) << 8);
+    const auto sample = static_cast<int16_t>(raw);
     pcm[2 * i] = sample;
     pcm[2 * i + 1] = sample;
   }

@@ -40,7 +40,7 @@ def require_glyphs(name, required, available):
 def check_ui(fonts):
     # Check the current FeatureItem rows and literal clock labels.
     code = (UI / "ui.cpp").read_text(encoding="utf-8")
-    labels = re.findall(r'^\s*\{"([^"]+)",\s*\w+App::open\}', code, re.M)
+    labels = re.findall(r'^\s*\{"([^"]+)",\s*\w+App::open\b', code, re.M)
     if len(labels) != 6:
         raise SystemExit("Check FeatureItem format in ui.cpp")
     require_glyphs("ui_zh_20", "".join(labels), fonts["ui_zh_20"])
@@ -57,11 +57,13 @@ def check_ui(fonts):
     # 页面文案还包括状态表、格式串和四种木鱼模式，不能只看 createLabel。
     for page in ("pomodoro_page.cpp", "wooden_fish_page.cpp", "game_2048_page.cpp", "timer_page.cpp",
                  "alarm_page.cpp", "alarm_edit_page.cpp", "../reminder_view.cpp", "settings_page.cpp", "about_page.cpp",
-                 "clock_page.cpp", "../system_controls.cpp", "../../modules/power/power_manager.cpp"):
+                 "clock_page.cpp", "boot_page.cpp", "blessing_page.cpp", "../toast.cpp",
+                 "../system_controls.cpp", "../../modules/power/power_manager.cpp"):
         code = (UI / "pages" / page).read_text(encoding="utf-8")
         for text in re.findall(r'"([^"\n]+)"', code):
             if re.search(r"[\u4e00-\u9fff]", text) or re.fullmatch(r"(?:Bug )?[+-]\d+", text):
                 require_glyphs(page, re.sub(r"%lu|%[0-9.]*[csudf]|\\n", "", text), fonts["ui_zh_20"])
+    require_glyphs("ui_zh_28", "生日快乐~For 静静：×", fonts["ui_zh_28"])
     require_glyphs("ui_zh_20", "XYZ m/s² °/s ℃ USB mV Flash PSRAM MB", fonts["ui_zh_20"])
     digits = "0123456789"
     require_glyphs("ui_zh_20", digits, fonts["ui_zh_20"])
@@ -114,8 +116,9 @@ def main():
 
     # Keep spaces inside phrases. Neither comments nor logs extend the subset.
     text = (HERE / "characters.txt").read_text(encoding="utf-8")
-    fonts = {"ui_zh_20": set("".join(text.splitlines())), "clock_digits_48": set("0123456789-:"),
-             "clock_digits_36": set("0123456789:"), "clock_digits_76": set("0123456789-:")}
+    fonts = {"ui_zh_20": set("".join(text.splitlines())), "ui_zh_28": set("生日快乐~For 静静：×"),
+             "clock_digits_48": set("0123456789-:"), "clock_digits_36": set("0123456789:"),
+             "clock_digits_76": set("0123456789-:")}
     check_ui(fonts)
     converter = find_converter()
     with TemporaryDirectory() as temp:

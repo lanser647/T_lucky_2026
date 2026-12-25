@@ -129,7 +129,7 @@ MoveResult Game2048Engine::move(MoveDir dir) {
 }
 
 bool Game2048Engine::undo() {
-  if (!can_undo_) {
+  if (!canUndo()) {
     return false;
   }
   previous_.best_score = state_.best_score;

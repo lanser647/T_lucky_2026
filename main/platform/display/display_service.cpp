@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <iterator>
 
 #include "bsp/esp-bsp.h"
@@ -39,11 +40,13 @@ lv_draw_buf_t psram_buffer{};
 struct TransferState {
     esp_lcd_panel_io_handle_t io = nullptr;
     esp_lcd_panel_handle_t panel = nullptr;
+    esp_lcd_touch_handle_t touch = nullptr;
     lv_display_t *display = nullptr;
     lv_draw_buf_t *dma_buffer = nullptr;
     void *staging[2]{};
     void *animation_buffer = nullptr;
     lv_area_t animation_area{0, 0, -1, -1};
+    uint8_t rotation = 0;
     // 本次刷新尚未完成的分片数，最后一片完成后才通知 LVGL。
     std::atomic<int> pending_transfers{0};
 };
@@ -163,17 +166,69 @@ esp_err_t writePanelRegion(esp_lcd_panel_handle_t panel, int x1, int y1, int x2,
     return esp_lcd_panel_draw_bitmap(panel, x1, y1, x2, y2, pixels);
 }
 
-// 将源图像从右向左的各列依次转成面板的行。
-void copyRotatedPanelRows(uint16_t *target, const uint16_t *source, int source_width,
-                          int panel_width, int panel_rows)
+// 按当前逻辑方向（0/1/2/3 -> 0°/90°/180°/270°）将源区域切片复制到面板缓冲。
+void copyRotatedSlice(uint16_t *target, const uint16_t *source, int source_width,
+                      uint8_t rotation, int x1, int y1, int x2, int y2,
+                      int slice_start, int slice_end)
 {
     static_assert(sizeof(*source) == kPixelBytes);
-    for (int panel_x = 0; panel_x < panel_width; ++panel_x) {
-        const auto *source_row = source + panel_x * source_width;
+    if (rotation == 0) {
+        const int panel_width = y2 - y1;
+        const int panel_rows = slice_end - slice_start;
+        const auto *col_base = source + (slice_start - x1);
+        for (int panel_x = 0; panel_x < panel_width; ++panel_x) {
+            const auto *source_row = col_base + panel_x * source_width;
+            for (int panel_y = 0; panel_y < panel_rows; ++panel_y) {
+                target[panel_y * panel_width + panel_x] = source_row[panel_rows - 1 - panel_y];
+            }
+        }
+    } else if (rotation == 1) {
+        const int panel_width = x2 - x1;
+        const int panel_rows = slice_end - slice_start;
         for (int panel_y = 0; panel_y < panel_rows; ++panel_y) {
-            target[panel_y * panel_width + panel_x] = source_row[panel_rows - 1 - panel_y];
+            const auto *source_row = source + (slice_start - y1 + panel_y) * source_width;
+            std::memcpy(target + panel_y * panel_width, source_row, panel_width * kPixelBytes);
+        }
+    } else if (rotation == 2) {
+        const int panel_width = y2 - y1;
+        const int panel_rows = slice_end - slice_start;
+        const auto *col_base = source + (slice_start - x1);
+        for (int panel_x = 0; panel_x < panel_width; ++panel_x) {
+            const auto *source_row = col_base + (panel_width - 1 - panel_x) * source_width;
+            for (int panel_y = 0; panel_y < panel_rows; ++panel_y) {
+                target[panel_y * panel_width + panel_x] = source_row[panel_y];
+            }
+        }
+    } else {
+        const int panel_width = x2 - x1;
+        const int panel_rows = slice_end - slice_start;
+        for (int panel_y = 0; panel_y < panel_rows; ++panel_y) {
+            const auto *source_row = source + (slice_end - 1 - y1 - panel_y) * source_width;
+            auto *dst_row = target + panel_y * panel_width;
+            for (int panel_x = 0; panel_x < panel_width; ++panel_x) {
+                dst_row[panel_x] = source_row[panel_width - 1 - panel_x];
+            }
         }
     }
+}
+
+void applyTouchRotation(esp_lcd_touch_handle_t touch, uint8_t rotation)
+{
+    if (!touch) return;
+    static constexpr struct {
+        bool mirror_x;
+        bool mirror_y;
+        bool swap_xy;
+    } tTouchMap[4] = {
+        {false, true, true},   // 0°
+        {false, false, false}, // 90° CW
+        {true, false, true},   // 180°
+        {true, true, false},   // 270° CW
+    };
+    const auto &cfg = tTouchMap[rotation & 3];
+    esp_lcd_touch_set_mirror_x(touch, cfg.mirror_x);
+    esp_lcd_touch_set_mirror_y(touch, cfg.mirror_y);
+    esp_lcd_touch_set_swap_xy(touch, cfg.swap_xy);
 }
 
 // LVGL 提交刷新区域时调用，实际传输完成由 onColorTransferDone 通知。
@@ -186,39 +241,67 @@ esp_err_t drawStagedRegion(lv_display_t *, esp_lcd_panel_handle_t panel, int x1,
         return ESP_ERR_INVALID_ARG;
     }
 
-    // 2. 计算旋转后的行宽，判断能否使用动画专用缓冲区
+    // 2. 按当前方向计算面板行宽与总行数，判断能否使用动画专用缓冲区
     auto &state = *static_cast<TransferState *>(context);
+    const uint8_t rot = state.rotation;
+    const bool transposed = (rot == 0 || rot == 2);
     const auto *source = static_cast<const uint16_t *>(pixels);
     const int source_width = x2 - x1;
-    const int panel_width = y2 - y1;
+    const int panel_width = transposed ? (y2 - y1) : (x2 - x1);
+    const int total_rows = transposed ? (x2 - x1) : (y2 - y1);
     const bool use_psram = esp_ptr_external_ram(pixels);
     const auto &region = state.animation_area;
     const bool use_animation_buffer = use_psram && state.animation_buffer &&
         x1 >= region.x1 && x2 - 1 <= region.x2 && y1 >= region.y1 && y2 - 1 <= region.y2;
 
     // 3. 计算分片大小并预置待完成的传输数
-    const int rows_per_slice = (!use_psram || use_animation_buffer) ? source_width :
+    const int rows_per_slice = (!use_psram || use_animation_buffer) ? total_rows :
         static_cast<int>(kDmaBytes / (panel_width * kPixelBytes)) & ~1;
-    const int slices = (source_width + rows_per_slice - 1) / rows_per_slice;
+    const int slices = (total_rows + rows_per_slice - 1) / rows_per_slice;
     state.pending_transfers.store(slices, std::memory_order_release);
 
-    // 4. 从右向左旋转并提交各分片，失败时等待在途传输结束
-    for (int slice = 0, right = x2; right > x1; ++slice) {
-        const int left = std::max(right - rows_per_slice, x1);
-        auto *staging = use_animation_buffer ? state.animation_buffer : state.staging[use_psram ? slice & 1 : 1];
-        copyRotatedPanelRows(static_cast<uint16_t *>(staging), source + (left - x1), source_width,
-                             panel_width, right - left);
+    // 4. 按方向切分并提交各分片，失败时等待在途传输结束
+    constexpr int kRes = BSP_LCD_H_RES;
+    int slice = 0;
+    const auto submit = [&](int s_start, int s_end, int px1, int py1, int px2, int py2) {
+        auto *staging = use_animation_buffer ? state.animation_buffer : state.staging[use_psram ? (slice & 1) : 1];
+        copyRotatedSlice(static_cast<uint16_t *>(staging), source, source_width,
+                         rot, x1, y1, x2, y2, s_start, s_end);
+        ++slice;
+        return writePanelRegion(panel, px1, py1, px2, py2, staging);
+    };
 
-        // ESP-IDF drains queued DMA before the CO5300 window commands, so the next staging buffer is free.
-        const auto result = writePanelRegion(panel, y1, BSP_LCD_H_RES - right, y2, BSP_LCD_H_RES - left, staging);
-        if (result != ESP_OK) {
-            waitForQueuedPanelTransfers(state.io);
-            state.pending_transfers.store(0, std::memory_order_release);
-            return result;
+    esp_err_t result = ESP_OK;
+    if (rot == 0) {
+        for (int right = x2; right > x1 && result == ESP_OK; ) {
+            const int left = std::max(right - rows_per_slice, x1);
+            result = submit(left, right, y1, kRes - right, y2, kRes - left);
+            right = left;
         }
-        right = left;
+    } else if (rot == 1) {
+        for (int top = y1; top < y2 && result == ESP_OK; ) {
+            const int bottom = std::min(top + rows_per_slice, y2);
+            result = submit(top, bottom, x1, top, x2, bottom);
+            top = bottom;
+        }
+    } else if (rot == 2) {
+        for (int left = x1; left < x2 && result == ESP_OK; ) {
+            const int right = std::min(left + rows_per_slice, x2);
+            result = submit(left, right, kRes - y2, left, kRes - y1, right);
+            left = right;
+        }
+    } else {
+        for (int bottom = y2; bottom > y1 && result == ESP_OK; ) {
+            const int top = std::max(bottom - rows_per_slice, y1);
+            result = submit(top, bottom, kRes - x2, kRes - bottom, kRes - x1, kRes - top);
+            bottom = top;
+        }
     }
-    return ESP_OK;
+    if (result != ESP_OK) {
+        waitForQueuedPanelTransfers(state.io);
+        state.pending_transfers.store(0, std::memory_order_release);
+    }
+    return result;
 }
 
 }
@@ -353,7 +436,7 @@ lv_display_t *startDisplay(lv_indev_t *&touch_input)
         transfer.staging[1] = buffer->data + kFallbackDrawBytes;
     }
 
-    // 6. 交换触摸坐标轴并镜像 Y 轴，创建触摸设备
+    // 6. 交换触摸坐标轴并镜像 Y 轴，创建触摸设备并保存句柄供四向旋转复用
     bsp_display_cfg_t touch_config{};
     touch_config.touch_flags.swap_xy = true;
     touch_config.touch_flags.mirror_y = true;
@@ -361,6 +444,8 @@ lv_display_t *startDisplay(lv_indev_t *&touch_input)
     if (bsp_touch_new(&touch_config, &touch) != ESP_OK) {
         return nullptr;
     }
+    transfer.touch = touch;
+    applyTouchRotation(touch, transfer.rotation);
 
     // 7. 绑定触摸输入并启动 LVGL 任务
     const esp_lv_adapter_touch_config_t input = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(display, touch);
@@ -379,5 +464,34 @@ lv_display_t *startDisplay(lv_indev_t *&touch_input)
     return display;
 }
 
+bool setDisplayRotation(uint8_t rotation)
+{
+    const uint8_t next = rotation & 3;
+    if (!transfer.io || !transfer.display || !transfer.touch) {
+        return false;
+    }
+    if (transfer.rotation == next) {
+        return true;
+    }
+    // 1. 排空在途 DMA 传输，防止旋转切换时读写竞争
+    if (waitForQueuedPanelTransfers(transfer.io) != ESP_OK) {
+        TL_LOGW("Wait panel transfers before rotate failed");
+        return false;
+    }
+
+    // 2. 同步切换显示与触摸方向，并标记当前屏整屏重绘
+    transfer.rotation = next;
+    applyTouchRotation(transfer.touch, next);
+    if (auto *screen = lv_display_get_screen_active(transfer.display)) {
+        lv_obj_invalidate(screen);
+    }
+    TL_LOGI("Display rotation=%u (%u deg)", unsigned(next), unsigned(next) * 90);
+    return true;
+}
+
+uint8_t displayRotation()
+{
+    return transfer.rotation;
+}
 
 }

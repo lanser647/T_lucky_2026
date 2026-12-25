@@ -7,13 +7,17 @@
 #include "modules/storage/storage_nvs.hpp"
 #include "modules/time/time_service.hpp"
 #include "shore_timewheel.h"
+#include "ui/assets/images/bay_names.h"
 #include "ui/page_widgets.hpp"
+#include "ui/ui.hpp"
 
 namespace t_lucky {
 namespace {
 constexpr const char *tTag = "TL:Shore";
 constexpr auto tInternal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
 constexpr auto tExternal = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+constexpr int32_t tEnterTotalMs = 900;
+constexpr int32_t tExitTotalMs = 220;
 
 struct ShoreView {
   lv_obj_t *screen;
@@ -22,6 +26,14 @@ struct ShoreView {
   bool invalid;
 };
 ShoreView view{};
+
+struct TransitionView {
+  lv_obj_t *curtain;
+  lv_obj_t *banner;
+  bool entering;
+  bool switched;
+};
+TransitionView trans{};
 
 void logMemory(const char *event) {
   TL_LOGI("[SHORE_PERF] %s internal_free=%zu min=%zu internal_largest=%zu "
@@ -105,13 +117,8 @@ bool createScreen(const shore_config_t &config) {
   view.clock = clock;
   return true;
 }
-}
 
-bool ShoreClockPage::isActive() {
-  return view.screen && lv_display_get_screen_active(getDisplayHandles().display) == view.screen;
-}
-
-void ShoreClockPage::open() {
+bool mountShoreNow() {
   // 1. 首次进入从启动时加载的配置恢复外观
   const int minute = currentMinute();
   const bool first = !view.screen;
@@ -125,7 +132,7 @@ void ShoreClockPage::open() {
     if (!createScreen(config)) {
       TL_LOGE("Create shore screen, texture or callbacks failed; keeping home");
       logMemory("create_failed");
-      return;
+      return false;
     }
     TL_LOGI("Created create_ms=%lld", (esp_timer_get_time() - start_us) / 1000);
   }
@@ -139,6 +146,138 @@ void ShoreClockPage::open() {
   TL_LOGI("Follow system time bay=%u theme=%u panorama=%d", unsigned(config.bay), unsigned(config.theme),
           config.panorama);
   logMemory(first ? "create_after" : "reenter");
+  return true;
+}
+
+const lv_image_dsc_t *bayBannerImage(uint8_t bay) {
+  if (bay == 1) return &bay_name_wenfeng;
+  if (bay == 2) return &bay_name_jingyue;
+  return &bay_name_tanying;
+}
+
+void onTransDeleted(lv_event_t *) {
+  lv_anim_delete(&trans, nullptr);
+  trans = {};
+}
+
+void onEnterStep(void *, int32_t ms) {
+  if (!trans.curtain) return;
+  // 1. 0–180 ms 黑幕渐暗盖住普通时钟
+  if (ms < 180) {
+    lv_obj_set_style_bg_opa(trans.curtain, static_cast<lv_opa_t>((255 * ms) / 180), 0);
+    return;
+  }
+
+  // 2. 180–620 ms 居中显示像素海湾名，并在黑幕下完成海岸页加载
+  if (!trans.switched) {
+    trans.switched = true;
+    lv_obj_set_style_bg_opa(trans.curtain, LV_OPA_COVER, 0);
+    mountShoreNow();
+  }
+  if (ms < 380) {
+    if (trans.banner) {
+      lv_obj_set_style_image_opa(trans.banner, static_cast<lv_opa_t>((255 * (ms - 180)) / 200), 0);
+    }
+    return;
+  }
+  if (ms < 620) {
+    if (trans.banner) lv_obj_set_style_image_opa(trans.banner, LV_OPA_COVER, 0);
+    return;
+  }
+
+  // 3. 620–900 ms 海湾名先淡出，黑幕随之渐亮露出像素海岸
+  if (trans.banner) {
+    const int32_t name_opa = ms < 780 ? (255 * (780 - ms)) / 160 : 0;
+    lv_obj_set_style_image_opa(trans.banner, static_cast<lv_opa_t>(name_opa), 0);
+  }
+  const int32_t bg_opa = ms < 660 ? 255 : (255 * (tEnterTotalMs - ms)) / (tEnterTotalMs - 660);
+  lv_obj_set_style_bg_opa(trans.curtain, static_cast<lv_opa_t>(bg_opa), 0);
+}
+
+void onExitStep(void *, int32_t ms) {
+  if (!trans.curtain) return;
+  if (ms < 100) {
+    lv_obj_set_style_bg_opa(trans.curtain, static_cast<lv_opa_t>((255 * ms) / 100), 0);
+    return;
+  }
+  if (!trans.switched) {
+    trans.switched = true;
+    showClockPage();
+  }
+  const int32_t bg_opa = (255 * (tExitTotalMs - ms)) / (tExitTotalMs - 100);
+  lv_obj_set_style_bg_opa(trans.curtain, static_cast<lv_opa_t>(bg_opa), 0);
+}
+
+void onTransDone(lv_anim_t *) {
+  if (trans.curtain) {
+    lv_obj_delete(trans.curtain);
+  }
+}
+
+bool startTransition(bool entering) {
+  auto *display = getDisplayHandles().display;
+  if (!display || trans.curtain) return false;
+  auto *curtain = lv_obj_create(lv_display_get_layer_top(display));
+  if (!curtain) return false;
+  styleSurface(curtain, 0x000000, 0);
+  lv_obj_set_size(curtain, 480, 480);
+  lv_obj_set_style_bg_opa(curtain, LV_OPA_TRANSP, 0);
+  lv_obj_add_flag(curtain, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_flag(curtain, LV_OBJ_FLAG_PRESS_LOCK);
+  lv_obj_remove_flag(curtain, LV_OBJ_FLAG_GESTURE_BUBBLE);
+  if (!lv_obj_add_event_cb(curtain, onTransDeleted, LV_EVENT_DELETE, nullptr)) {
+    lv_obj_delete(curtain);
+    return false;
+  }
+  trans = {curtain, nullptr, entering, false};
+
+  if (entering) {
+    auto *banner = trans.banner = lv_image_create(curtain);
+    if (!banner) {
+      lv_obj_delete(curtain);
+      return false;
+    }
+    lv_image_set_src(banner, bayBannerImage(StorageNvs::instance().settings().shore_bay));
+    lv_obj_set_style_image_recolor(banner, lv_color_hex(0xFFF7F5), 0);
+    lv_obj_set_style_image_recolor_opa(banner, LV_OPA_COVER, 0);
+    lv_obj_set_style_image_opa(banner, LV_OPA_TRANSP, 0);
+    lv_obj_remove_flag(banner, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_center(banner);
+  }
+
+  lv_anim_t anim;
+  lv_anim_init(&anim);
+  lv_anim_set_var(&anim, &trans);
+  lv_anim_set_exec_cb(&anim, entering ? onEnterStep : onExitStep);
+  lv_anim_set_completed_cb(&anim, onTransDone);
+  lv_anim_set_values(&anim, 0, entering ? tEnterTotalMs : tExitTotalMs);
+  lv_anim_set_duration(&anim, entering ? tEnterTotalMs : tExitTotalMs);
+  lv_anim_set_path_cb(&anim, lv_anim_path_linear);
+  lv_anim_start(&anim);
+  return true;
+}
+}
+
+bool ShoreClockPage::isActive() {
+  return view.screen && lv_display_get_screen_active(getDisplayHandles().display) == view.screen;
+}
+
+bool ShoreClockPage::isTransitioning() {
+  return trans.curtain != nullptr;
+}
+
+void ShoreClockPage::open() {
+  if (isActive() || isTransitioning()) return;
+  if (!startTransition(true)) {
+    mountShoreNow();
+  }
+}
+
+void ShoreClockPage::close() {
+  if (!isActive() || isTransitioning()) return;
+  if (!startTransition(false)) {
+    showClockPage();
+  }
 }
 
 void ShoreClockPage::pause(const char *reason) {

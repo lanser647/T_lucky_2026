@@ -27,7 +27,6 @@ constexpr int32_t tBoxX = 220;
 constexpr int32_t tBoxY = 6;
 constexpr int32_t tBoxWidth = 142;
 constexpr int32_t tBoxHeight = 90;
-constexpr uint32_t tWoodColor = 0xA75428;
 constexpr uint32_t tFloatMs = 620;
 
 struct FishView {
@@ -125,7 +124,7 @@ bool createMallet(lv_obj_t *stage) {
   if (!box) {
     return false;
   }
-  styleSurface(box, tBackgroundColor, 0);
+  styleSurface(box, currentTheme().bg, 0);
   lv_obj_remove_flag(box, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_set_pos(box, tBoxX, tBoxY);
   lv_obj_set_size(box, tBoxWidth, tBoxHeight);
@@ -213,13 +212,14 @@ lv_obj_t *createStat(const char *title, int32_t x, uint32_t color) {
   if (!card) {
     return nullptr;
   }
-  styleSurface(card, tClockCardColor, 20);
+  const auto &theme = currentTheme();
+  styleSurface(card, theme.card, 20);
   lv_obj_set_pos(card, x, 88);
   lv_obj_set_size(card, 210, 74);
   lv_obj_add_flag(card, LV_OBJ_FLAG_PRESS_LOCK);
 
   // 2. 标题和最多十位数字分行放置
-  auto *label = createLabel(card, title, &ui_zh_20, tAccentColor);
+  auto *label = createLabel(card, title, &ui_zh_20, theme.accent_soft);
   auto *value = createLabel(card, "0", &lv_font_montserrat_28, color);
   if (!label || !value) {
     return nullptr;
@@ -235,7 +235,8 @@ bool createStage() {
   if (!stage) {
     return false;
   }
-  styleSurface(stage, tBackgroundColor, 0);
+  const auto &theme = currentTheme();
+  styleSurface(stage, theme.bg, 0);
   lv_obj_set_pos(stage, 18, 166);
   lv_obj_set_size(stage, 444, 226);
   lv_obj_add_flag(stage, LV_OBJ_FLAG_CLICKABLE);
@@ -246,7 +247,7 @@ bool createStage() {
   }
 
   // 2. 复用一个上浮标签和一个默认暂停的木槌定时器
-  view.floating = createLabel(stage, "", &ui_zh_20, tWoodColor);
+  view.floating = createLabel(stage, "", &ui_zh_20, theme.wood);
   if (!view.floating) {
     return false;
   }
@@ -263,9 +264,10 @@ bool createStage() {
 
 bool createControls() {
   // 1. 顶部音效开关和两张统计卡
+  const auto &theme = currentTheme();
   view.sound = createAction(view.screen, "", 100, 48, onSoundClicked);
-  view.session = createStat("本次敲击", 24, tWoodColor);
-  view.total = createStat("累计功德", 246, tAccentColor);
+  view.session = createStat("本次敲击", 24, theme.wood);
+  view.total = createStat("累计敲击", 246, theme.accent_soft);
   if (!view.sound || !view.session || !view.total) {
     return false;
   }
@@ -279,7 +281,7 @@ bool createControls() {
   }
   lv_obj_set_pos(view.mode, 24, 398);
   lv_obj_set_pos(clear, 300, 398);
-  lv_obj_set_style_bg_color(clear, lv_color_hex(tClockCardColor), 0);
+  lv_obj_set_style_bg_color(clear, lv_color_hex(theme.card), 0);
   return true;
 }
 
@@ -309,7 +311,7 @@ void WoodenFishPage::showCounts(uint32_t session, uint32_t total) {
 }
 
 void WoodenFishPage::showMode(uint8_t mode) {
-  static constexpr const char *tMessages[] = {"功德 +1", "Bug -1", "焦虑 -1", "心态 +1"};
+  static constexpr const char *tMessages[] = {"好运 +1", "夜安 +1", "焦虑 -1", "烦恼 -1"};
   lv_label_set_text_static(view.floating, tMessages[mode]);
   lv_label_set_text_fmt(lv_obj_get_child(view.mode, 0), "模式：%s", tMessages[mode]);
 }

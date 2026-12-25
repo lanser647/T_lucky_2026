@@ -6,9 +6,10 @@
 namespace t_lucky {
 
 // 硬件任务独占 PMU 和 IMU。LVGL 只取快照和提交请求。
+enum class ImuClient : uint8_t { About = 1 << 0, AutoRotate = 1 << 1 };
 void sampleHardware(uint64_t now_ms);
 BatteryStatus batterySnapshot();
-void requestImu(bool visible);
+void requestImu(bool visible, ImuClient client = ImuClient::About);
 bool imuSnapshot(ImuSample &out);
 
 enum class PowerStage { Idle, Closing, Saving, Muting, Ready, Cutting, Failed };

@@ -22,6 +22,10 @@ constexpr uint16_t tAwake = 1 << 8;
 constexpr uint16_t tShoreBay = 1 << 9;
 constexpr uint16_t tShoreTheme = 1 << 10;
 constexpr uint16_t tShoreView = 1 << 11;
+constexpr uint16_t tBootBlessing = 1 << 12;
+constexpr uint16_t tUiTheme = 1 << 13;
+constexpr uint16_t tRotLock = 1 << 14;
+constexpr uint16_t tRotDir = 1 << 15;
 lv_timer_t *save_timer = nullptr;
 
 void onSaveTimer(lv_timer_t *) {
@@ -73,6 +77,12 @@ bool readSettings(nvs_handle_t handle, Settings &settings) {
   if (!read("shore_bay", nvs_get_u8(handle, "shore_bay", &settings.shore_bay))) settings.shore_bay = 0;
   if (!read("shore_theme", nvs_get_u8(handle, "shore_theme", &settings.shore_theme))) settings.shore_theme = 0;
   settings.shore_panorama = !read("shore_view", nvs_get_u8(handle, "shore_view", &panorama)) || panorama != 0;
+  uint8_t blessing = 1;
+  settings.boot_blessing = !read("blessing", nvs_get_u8(handle, "blessing", &blessing)) || blessing != 0;
+  if (!read("ui_theme", nvs_get_u8(handle, "ui_theme", &settings.ui_theme))) settings.ui_theme = 1;
+  uint8_t rot_lock = 1;
+  settings.rotation_locked = !read("rot_lock", nvs_get_u8(handle, "rot_lock", &rot_lock)) || rot_lock != 0;
+  if (!read("rot_dir", nvs_get_u8(handle, "rot_dir", &settings.screen_rotation))) settings.screen_rotation = 0;
   settings = validated(settings);
   return true;
 }
@@ -151,6 +161,10 @@ uint16_t StorageNvs::pendingMask() const {
   if (current_.shore_bay != saved_.shore_bay) pending |= tShoreBay;
   if (current_.shore_theme != saved_.shore_theme) pending |= tShoreTheme;
   if (current_.shore_panorama != saved_.shore_panorama) pending |= tShoreView;
+  if (current_.boot_blessing != saved_.boot_blessing) pending |= tBootBlessing;
+  if (current_.ui_theme != saved_.ui_theme) pending |= tUiTheme;
+  if (current_.rotation_locked != saved_.rotation_locked) pending |= tRotLock;
+  if (current_.screen_rotation != saved_.screen_rotation) pending |= tRotDir;
   return pending;
 }
 
@@ -184,6 +198,10 @@ bool StorageNvs::commit(const Settings &values, uint16_t pending) const {
     if (result == ESP_OK && (pending & tShoreBay)) result = nvs_set_u8(handle, "shore_bay", values.shore_bay);
     if (result == ESP_OK && (pending & tShoreTheme)) result = nvs_set_u8(handle, "shore_theme", values.shore_theme);
     if (result == ESP_OK && (pending & tShoreView)) result = nvs_set_u8(handle, "shore_view", values.shore_panorama);
+    if (result == ESP_OK && (pending & tBootBlessing)) result = nvs_set_u8(handle, "blessing", values.boot_blessing);
+    if (result == ESP_OK && (pending & tUiTheme)) result = nvs_set_u8(handle, "ui_theme", values.ui_theme);
+    if (result == ESP_OK && (pending & tRotLock)) result = nvs_set_u8(handle, "rot_lock", values.rotation_locked);
+    if (result == ESP_OK && (pending & tRotDir)) result = nvs_set_u8(handle, "rot_dir", values.screen_rotation);
 
     // 2. 一次提交并关闭句柄
     if (result == ESP_OK) {

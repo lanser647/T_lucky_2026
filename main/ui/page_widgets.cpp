@@ -73,12 +73,13 @@ lv_obj_t *createAppScreen(const char *title, lv_event_cb_t on_delete) {
   if (!screen) {
     return nullptr;
   }
-  styleSurface(screen, tBackgroundColor, 0);
+  const auto &theme = currentTheme();
+  styleSurface(screen, theme.bg, 0);
   lv_obj_add_flag(screen, LV_OBJ_FLAG_PRESS_LOCK);
 
   // 2. 沿用设置页的导航位置，失败时不切屏
   auto *back = createAction(screen, "返回", 90, 48, onBackClicked);
-  auto *heading = createLabel(screen, title, &ui_zh_20, tTextColor);
+  auto *heading = createLabel(screen, title, &ui_zh_20, theme.text);
   if (!back || !heading || !lv_obj_add_event_cb(screen, on_delete, LV_EVENT_DELETE, nullptr)) {
     lv_obj_delete(screen);
     return nullptr;
@@ -90,9 +91,10 @@ lv_obj_t *createAppScreen(const char *title, lv_event_cb_t on_delete) {
 
 lv_obj_t *createScrollList(lv_obj_t *parent) {
   // 1. 标题栏留在滚动区域外
+  const auto &theme = currentTheme();
   auto *list = lv_obj_create(parent);
   if (!list) return nullptr;
-  styleSurface(list, tBackgroundColor, 0);
+  styleSurface(list, theme.bg, 0);
   lv_obj_set_pos(list, 24, 86);
   lv_obj_set_size(list, 432, 386);
 
@@ -102,7 +104,7 @@ lv_obj_t *createScrollList(lv_obj_t *parent) {
   lv_obj_add_flag(list, LV_OBJ_FLAG_SCROLL_ELASTIC);
   lv_obj_set_scroll_dir(list, LV_DIR_VER);
   lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ACTIVE);
-  lv_obj_set_style_bg_color(list, lv_color_hex(tButtonPressedColor), LV_PART_SCROLLBAR);
+  lv_obj_set_style_bg_color(list, lv_color_hex(theme.button_pressed), LV_PART_SCROLLBAR);
   lv_obj_set_style_bg_opa(list, LV_OPA_70, LV_PART_SCROLLBAR);
   lv_obj_set_style_width(list, 3, LV_PART_SCROLLBAR);
   return list;
@@ -111,7 +113,7 @@ lv_obj_t *createScrollList(lv_obj_t *parent) {
 lv_obj_t *createCard(lv_obj_t *parent, int y, int height) {
   auto *card = lv_obj_create(parent);
   if (!card) return nullptr;
-  styleSurface(card, tClockCardColor, 22);
+  styleSurface(card, currentTheme().card, 22);
   lv_obj_set_size(card, 420, height);
   lv_obj_align(card, LV_ALIGN_TOP_MID, 0, y);
   return card;
@@ -143,16 +145,17 @@ lv_obj_t *createLabel(lv_obj_t *parent, const char *text, const lv_font_t *font,
 lv_obj_t *createAction(lv_obj_t *parent, const char *text, int32_t width, int32_t height,
                        lv_event_cb_t on_click) {
   // 1. 创建按钮并设置按压颜色
+  const auto &theme = currentTheme();
   auto *button = lv_button_create(parent);
   if (!button) {
     return nullptr;
   }
-  styleSurface(button, tButtonColor, 22);
+  styleSurface(button, theme.button, 22);
   lv_obj_set_size(button, width, height);
-  lv_obj_set_style_bg_color(button, lv_color_hex(tButtonPressedColor), LV_STATE_PRESSED);
+  lv_obj_set_style_bg_color(button, lv_color_hex(theme.button_pressed), LV_STATE_PRESSED);
 
   // 2. 绑定点击动作，标签和回调随按钮一起释放
-  auto *label = createLabel(button, text, &ui_zh_20, tTextColor);
+  auto *label = createLabel(button, text, &ui_zh_20, theme.text);
   if (!label || !bindButtonClick(button, on_click)) {
     lv_obj_delete(button);
     return nullptr;
@@ -178,19 +181,20 @@ lv_obj_t *createTimeRoller(lv_obj_t *parent, bool hours, unsigned value, lv_even
   }
 
   // 2. 单独处理纵向输入，选中行加深
+  const auto &theme = currentTheme();
   auto *roller = lv_roller_create(parent);
   if (!roller) {
     return nullptr;
   }
-  styleSurface(roller, tClockCardColor, 20);
+  styleSurface(roller, theme.card, 20);
   lv_obj_remove_flag(roller, LV_OBJ_FLAG_GESTURE_BUBBLE);
   lv_obj_add_flag(roller, LV_OBJ_FLAG_PRESS_LOCK);
   lv_obj_set_style_text_font(roller, &clock_digits_36, 0);
   lv_obj_set_style_text_align(roller, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_set_style_text_line_space(roller, 22, 0);
-  lv_obj_set_style_text_color(roller, lv_color_hex(0xA48087), 0);
-  lv_obj_set_style_text_color(roller, lv_color_hex(tTextColor), LV_PART_SELECTED);
-  lv_obj_set_style_bg_color(roller, lv_color_hex(tButtonColor), LV_PART_SELECTED);
+  lv_obj_set_style_text_color(roller, lv_color_hex(theme.roller_dim), 0);
+  lv_obj_set_style_text_color(roller, lv_color_hex(theme.text), LV_PART_SELECTED);
+  lv_obj_set_style_bg_color(roller, lv_color_hex(theme.button), LV_PART_SELECTED);
   lv_obj_set_style_bg_opa(roller, LV_OPA_COVER, LV_PART_SELECTED);
   lv_obj_set_style_radius(roller, 14, LV_PART_SELECTED);
   lv_roller_set_options(roller, options, LV_ROLLER_MODE_NORMAL);

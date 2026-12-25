@@ -41,6 +41,9 @@ SRCS
     "ui/ui.cpp"
     "ui/page_widgets.cpp"
     "ui/reminder_view.cpp"
+    "ui/toast.cpp"
+    "ui/pages/boot_page.cpp"
+    "ui/pages/blessing_page.cpp"
     "ui/pages/game_2048_page.cpp"
     "ui/pages/timer_page.cpp"
     "ui/pages/alarm_page.cpp"
@@ -50,7 +53,11 @@ SRCS
     "ui/pages/wooden_fish_page.cpp"
     "ui/pages/time_sync_page.cpp"
     "ui/assets/images/woodfish_art.c"
+    "ui/assets/images/huang_wallpaper.c"
+    "ui/assets/images/app_icons.c"
+    "ui/assets/images/bay_names.c"
     "ui/assets/fonts/ui_zh_20.c"
+    "ui/assets/fonts/ui_zh_28.c"
     "ui/assets/fonts/clock_digits_36.c"
     "ui/assets/fonts/clock_digits_48.c"
     "ui/assets/fonts/clock_digits_76.c"
@@ -64,6 +71,9 @@ SRCS
   # 编译时去哪些目录寻找头文件
   INCLUDE_DIRS "."
   EMBED_TXTFILES "modules/time_sync/web/time_sync.html"
+  EMBED_FILES
+    "modules/audio/assets/alarm_energetic.pcm"
+    "modules/audio/assets/alarm_gentle.pcm"
   # 依赖哪些 ESP-IDF 组件
   REQUIRES
     esp_driver_gpio

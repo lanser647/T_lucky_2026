@@ -29,7 +29,7 @@ public:
   const Game2048State &state() const { return state_; }
   MoveResult move(MoveDir dir);
   bool canMove() const;
-  bool canUndo() const { return can_undo_; }
+  bool canUndo() const { return can_undo_ && canMove(); }
   bool undo();
 
 private:

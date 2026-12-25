@@ -94,13 +94,18 @@ void onScale(void *object, int32_t value) {
 
 void paintTile(lv_obj_t *tile, uint32_t value, int scale) {
   // 1. 按数值选颜色和字号，撤销或快速操作先取消旧动画
+  const auto &theme = currentTheme();
   lv_anim_delete(tile, onScale);
   onScale(tile, 256);
   unsigned level = 0;
   for (auto n = value; n > 1 && level < 11; n >>= 1) {
     ++level;
   }
-  lv_obj_set_style_bg_color(tile, lv_color_hex(tColors[level]), 0);
+  uint32_t tile_bg = tColors[level];
+  if (level == 0) tile_bg = theme.tile_empty;
+  else if (level == 1) tile_bg = theme.tile_2;
+  else if (level == 2) tile_bg = theme.tile_4;
+  lv_obj_set_style_bg_color(tile, lv_color_hex(tile_bg), 0);
   auto *label = lv_obj_get_child(tile, 0);
   if (!value) {
     lv_label_set_text_static(label, "");
@@ -109,7 +114,9 @@ void paintTile(lv_obj_t *tile, uint32_t value, int scale) {
   const auto *font = value < 1000 ? &lv_font_montserrat_28 :
                      value < 100000 ? &ui_zh_20 : &lv_font_montserrat_14;
   lv_obj_set_style_text_font(label, font, 0);
-  lv_obj_set_style_text_color(label, lv_color_hex(level == 6 || level >= 9 ? 0xFFFFFF : 0x36262C), 0);
+  const uint32_t fg = (level == 6 || level >= 9) ? 0xFFFFFF
+                      : (level <= 2 ? theme.tile_text_light : 0x36262C);
+  lv_obj_set_style_text_color(label, lv_color_hex(fg), 0);
   lv_label_set_text_fmt(label, "%u", unsigned(value));
 
   // 2. 新块从小放大，合并块从稍大回弹
@@ -127,11 +134,12 @@ void paintTile(lv_obj_t *tile, uint32_t value, int scale) {
 
 bool createBoard() {
   // 1. 棋盘独占触摸，内部数字不接收事件
+  const auto &theme = currentTheme();
   view.board = lv_obj_create(view.screen);
   if (!view.board) {
     return false;
   }
-  styleSurface(view.board, 0xDFC5C7, 22);
+  styleSurface(view.board, theme.board_bg, 22);
   lv_obj_set_size(view.board, 328, 328);
   lv_obj_set_pos(view.board, 76, 136);
   lv_obj_add_flag(view.board, LV_OBJ_FLAG_PRESS_LOCK);
@@ -147,13 +155,13 @@ bool createBoard() {
     if (!tile) {
       return false;
     }
-    styleSurface(tile, tColors[0], 14);
+    styleSurface(tile, theme.tile_empty, 14);
     lv_obj_remove_flag(tile, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_size(tile, 72, 72);
     lv_obj_set_pos(tile, 8 + i % 4 * 80, 8 + i / 4 * 80);
     lv_obj_set_style_transform_pivot_x(tile, 36, 0);
     lv_obj_set_style_transform_pivot_y(tile, 36, 0);
-    auto *label = createLabel(tile, "", &ui_zh_20, tTextColor);
+    auto *label = createLabel(tile, "", &ui_zh_20, theme.text);
     if (!label) {
       return false;
     }
@@ -164,15 +172,16 @@ bool createBoard() {
 
 bool createDialogs() {
   // 1. 胜利或死局只覆盖棋盘，仍可撤销、重开和返回
+  const auto &theme = currentTheme();
   view.notice = lv_obj_create(view.board);
   view.confirm = lv_obj_create(view.screen);
   if (!view.notice || !view.confirm) {
     return false;
   }
-  styleSurface(view.notice, tClockCardColor, 22);
+  styleSurface(view.notice, theme.card, 22);
   lv_obj_set_size(view.notice, 328, 328);
   lv_obj_set_style_bg_opa(view.notice, LV_OPA_90, 0);
-  view.message = createLabel(view.notice, "", &ui_zh_20, tTextColor);
+  view.message = createLabel(view.notice, "", &ui_zh_20, theme.text);
   view.proceed = createAction(view.notice, "继续挑战", 180, 56, onContinue);
   if (!view.message || !view.proceed) {
     return false;
@@ -180,11 +189,11 @@ bool createDialogs() {
   lv_obj_align(view.proceed, LV_ALIGN_CENTER, 0, 36);
 
   // 2. 确认重开时遮住整屏，取消后恢复原有胜负提示
-  styleSurface(view.confirm, tBackgroundColor, 0);
+  styleSurface(view.confirm, theme.bg, 0);
   lv_obj_set_style_bg_opa(view.confirm, LV_OPA_90, 0);
   lv_obj_set_size(view.confirm, 480, 480);
   lv_obj_add_flag(view.confirm, LV_OBJ_FLAG_HIDDEN);
-  auto *title = createLabel(view.confirm, "确定重新开始？", &ui_zh_20, tTextColor);
+  auto *title = createLabel(view.confirm, "确定重新开始？", &ui_zh_20, theme.text);
   auto *cancel = createAction(view.confirm, "取消", 144, 60, onCancel);
   auto *yes = createAction(view.confirm, "重开", 144, 60, onConfirm);
   if (!title || !cancel || !yes) {
@@ -193,13 +202,14 @@ bool createDialogs() {
   lv_obj_align(title, LV_ALIGN_CENTER, 0, -46);
   lv_obj_set_pos(cancel, 88, 250);
   lv_obj_set_pos(yes, 248, 250);
-  lv_obj_set_style_bg_color(yes, lv_color_hex(0xDCA8B5), 0);
+  lv_obj_set_style_bg_color(yes, lv_color_hex(theme.primary), 0);
   return true;
 }
 
 lv_obj_t *createScore(int x, const char *caption) {
-  auto *name = createLabel(view.screen, caption, &ui_zh_20, tAccentColor);
-  auto *score = createLabel(view.screen, "", &ui_zh_20, tTextColor);
+  const auto &theme = currentTheme();
+  auto *name = createLabel(view.screen, caption, &ui_zh_20, theme.accent_soft);
+  auto *score = createLabel(view.screen, "", &ui_zh_20, theme.text);
   if (!name || !score) {
     return nullptr;
   }
@@ -221,16 +231,16 @@ lv_obj_t *Game2048Page::create() {
   }
   auto *restart = createAction(view.screen, "重开", 90, 48, onRestart);
   view.undo = createAction(view.screen, "撤销", 90, 48, onUndo);
-  view.score = createScore(-130, "得分");
-  view.best = createScore(0, "最高分");
+  view.score = createScore(-140, "得分");
+  view.best = createScore(140, "最高分");
 
-  // 2. 失败时统一随屏回收
+  // 2. 分离重开与撤销，失败时统一随屏回收
   if (!restart || !view.undo || !view.score || !view.best || !createBoard() || !createDialogs()) {
     lv_obj_delete(view.screen);
     return nullptr;
   }
   lv_obj_set_pos(restart, 366, 24);
-  lv_obj_set_pos(view.undo, 366, 80);
+  lv_obj_set_pos(view.undo, 195, 80);
   lv_obj_set_style_opa(view.undo, LV_OPA_40, LV_STATE_DISABLED);
   return view.screen;
 }

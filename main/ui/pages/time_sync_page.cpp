@@ -65,8 +65,9 @@ bool createInstructions() {
   if (!panel) {
     return false;
   }
+  const auto &theme = currentTheme();
   view.instructions = panel;
-  styleSurface(panel, tBackgroundColor, 0);
+  styleSurface(panel, theme.bg, 0);
   lv_obj_set_size(panel, 480, 400);
   lv_obj_set_pos(panel, 0, 80);
   lv_obj_add_flag(panel, LV_OBJ_FLAG_HIDDEN);
@@ -88,10 +89,10 @@ bool createInstructions() {
   }
 
   // 3. 保留手动加入和手动打开网页的路径
-  view.prompt = createLabel(panel, "扫码连接热点", &ui_zh_20, tTextColor);
-  auto *ssid = createLabel(panel, WifiService::tApSsid, &ui_zh_20, tTextColor);
-  auto *hint = createLabel(panel, "在网页点「同步时间」", &ui_zh_20, tAccentColor);
-  auto *url = createLabel(panel, "", &ui_zh_20, tAccentColor);
+  view.prompt = createLabel(panel, "扫码连接热点", &ui_zh_20, theme.text);
+  auto *ssid = createLabel(panel, WifiService::tApSsid, &ui_zh_20, theme.text);
+  auto *hint = createLabel(panel, "在网页点「同步时间」", &ui_zh_20, theme.accent_soft);
+  auto *url = createLabel(panel, "", &ui_zh_20, theme.accent_soft);
   if (!view.prompt || !ssid || !hint || !url) {
     return false;
   }
@@ -105,16 +106,17 @@ bool createInstructions() {
 
 bool createStatusCard() {
   // 1. 启动、提交和结果共用同一张卡片
+  const auto &theme = currentTheme();
   view.result = lv_obj_create(view.layer);
   if (!view.result) {
     return false;
   }
-  styleSurface(view.result, tClockCardColor, 30);
+  styleSurface(view.result, theme.card, 30);
   lv_obj_set_size(view.result, 384, 200);
   lv_obj_center(view.result);
 
   // 2. 仅失败或超时时提供重试
-  view.message = createLabel(view.result, "正在启动热点", &ui_zh_20, tAccentColor);
+  view.message = createLabel(view.result, "正在启动热点", &ui_zh_20, theme.accent_soft);
   view.retry = createAction(view.result, "重新尝试", 240, 58, onRetryClicked);
   if (!view.message || !view.retry) {
     return false;
@@ -229,7 +231,8 @@ bool TimeSyncPage::open(lv_obj_t *settings) {
   if (!view.layer) {
     return false;
   }
-  styleSurface(view.layer, tBackgroundColor, 0);
+  const auto &theme = currentTheme();
+  styleSurface(view.layer, theme.bg, 0);
   lv_obj_set_size(view.layer, 480, 480);
   lv_obj_add_flag(view.layer, LV_OBJ_FLAG_CLICKABLE);
   if (!lv_obj_add_event_cb(view.layer, onLayerDeleted, LV_EVENT_DELETE, nullptr)) {
@@ -240,7 +243,7 @@ bool TimeSyncPage::open(lv_obj_t *settings) {
 
   // 2. 先建完整页面，任何失败都不启动网络
   view.back = createAction(view.layer, "返回", 90, 48, onBackClicked);
-  auto *title = createLabel(view.layer, "扫码校时", &ui_zh_20, tTextColor);
+  auto *title = createLabel(view.layer, "扫码校时", &ui_zh_20, theme.text);
   if (!view.back || !title || !createInstructions() || !createStatusCard()) {
     lv_obj_delete(view.layer);
     return false;

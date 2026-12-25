@@ -26,7 +26,14 @@ public:
   bool remove(unsigned index);
   void preparePowerOff(bool pause);
   bool isParked() const { return parked_; }
-  bool takeRing() { return ring_pending_.exchange(false); }
+  bool takeRing(AlarmTone &tone) {
+    const uint8_t mask = ring_pending_.exchange(0);
+    if (!mask) {
+      return false;
+    }
+    tone = (mask & 2U) ? AlarmTone::Energetic : AlarmTone::Gentle;
+    return true;
+  }
 
 private:
   AlarmService() = default;
@@ -47,7 +54,7 @@ private:
   std::atomic<bool> pause_{false};
   std::atomic<bool> parked_{false};
   std::atomic<bool> ready_{false};
-  std::atomic<bool> ring_pending_{false};
+  std::atomic<uint8_t> ring_pending_{0};
   TaskHandle_t task_ = nullptr;
 
   // 下列调度状态由 RTC 事务锁保护，校时回调也持有这把锁。

@@ -11,7 +11,9 @@ namespace t_lucky {
 namespace {
 
 constexpr const char *tTag = "TL:Alarm";
-constexpr const char *tKey = "alarms_v1";
+constexpr const char *tKey = "alarms_v2";
+constexpr const char *tLegacyKey = "alarms_v1";
+constexpr uint32_t tVersion = 2;
 constexpr uint32_t tRtcInterrupt = 1U << 0;
 constexpr uint32_t tConfigChanged = 1U << 1;
 constexpr uint32_t tTimeChanged = 1U << 2;
@@ -25,10 +27,25 @@ constexpr uint32_t tStackBytes = 4096;
 constexpr UBaseType_t tPriority = 3;
 
 struct AlarmRecord {
-  uint32_t version = 1;
+  uint32_t version = tVersion;
   AlarmList list;
 };
-static_assert(sizeof(AlarmRecord) == 68);
+
+struct LegacyAlarm {
+  uint32_t once_at;
+  uint32_t last_fired;
+  uint8_t hour;
+  uint8_t minute;
+  uint8_t weekdays;
+  uint8_t enabled;
+};
+
+struct LegacyAlarmRecord {
+  uint32_t version;
+  uint32_t count;
+  LegacyAlarm items[tMaxAlarms];
+};
+static_assert(sizeof(LegacyAlarmRecord) == 68);
 
 uint32_t systemSeconds() {
   return AlarmScheduler::seconds(TimeService::instance().now());
@@ -56,9 +73,26 @@ void AlarmService::init() {
     TL_LOGE("Alarm storage inaccessible, alarms disabled");
     return;
   }
-  if (status == RecordStatus::Loaded && record.version == 1 && AlarmScheduler::valid(record.list)) {
+  if (status == RecordStatus::Loaded && record.version == tVersion && AlarmScheduler::valid(record.list)) {
     list_ = record.list;
-  } else if (status != RecordStatus::Missing) {
+  } else if (status == RecordStatus::Missing) {
+    LegacyAlarmRecord legacy{};
+    if (StorageNvs::instance().readRecord(tLegacyKey, &legacy, sizeof(legacy)) == RecordStatus::Loaded &&
+        legacy.version == 1 && legacy.count <= tMaxAlarms) {
+      AlarmList migrated{};
+      migrated.count = legacy.count;
+      for (unsigned i = 0; i < legacy.count; ++i) {
+        const auto &old = legacy.items[i];
+        migrated.items[i] = {old.once_at, old.last_fired, old.hour, old.minute,
+                             old.weekdays, old.enabled, AlarmTone::Energetic};
+      }
+      if (AlarmScheduler::valid(migrated)) {
+        list_ = migrated;
+        dirty_ = true;
+        TL_LOGI("Migrated %u legacy alarms to v2", unsigned(list_.count));
+      }
+    }
+  } else {
     TL_LOGW("Invalid alarm record, using empty list until edited");
   }
   TL_LOGI("Restored %u alarms", unsigned(list_.count));
@@ -159,7 +193,7 @@ bool AlarmService::persist() {
     dirty_ = false;
   }
 
-  // 2. 当前任务独占 alarms_v1，写失败保留待提交状态
+  // 2. 当前任务独占 alarms_v2，写失败保留待提交状态
   const bool ok = StorageNvs::instance().writeRecord(tKey, &record, sizeof(record));
   std::lock_guard lock(mutex_);
   saved_ = ok;
@@ -202,10 +236,11 @@ uint32_t AlarmService::settle(uint32_t now, uint32_t due) {
   edited_at_ = 0;
 
   // 2. 只消费当前目标，多个同刻响铃合并，过期的一次性闹钟静默关闭
-  if (due && now >= due && now - due < 60 && AlarmScheduler::fire(list_, due)) {
+  AlarmTone tone = AlarmTone::Energetic;
+  if (due && now >= due && now - due < 60 && AlarmScheduler::fire(list_, due, &tone)) {
     dirty_ = true;
-    ring_pending_ = true;
-    TL_LOGI("Alarm due, posted to UI");
+    ring_pending_.fetch_or(tone == AlarmTone::Energetic ? 2U : 1U);
+    TL_LOGI("Alarm due, tone=%u posted to UI", unsigned(tone));
   }
   dirty_ |= AlarmScheduler::expirePast(list_, now);
   return AlarmScheduler::earliest(list_, now);

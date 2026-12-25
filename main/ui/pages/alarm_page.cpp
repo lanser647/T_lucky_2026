@@ -59,20 +59,21 @@ void onToggle(lv_event_t *event) {
 
 bool createRow(Row &row, unsigned index) {
   // 1. 整张卡片进入编辑，开关单独接收事件
+  const auto &theme = currentTheme();
   row.index = index;
   row.card = lv_button_create(view.list);
   if (!row.card) {
     return false;
   }
-  styleSurface(row.card, tClockCardColor, 24);
-  lv_obj_set_style_bg_color(row.card, lv_color_hex(tButtonColor), LV_STATE_PRESSED);
+  styleSurface(row.card, theme.card, 24);
+  lv_obj_set_style_bg_color(row.card, lv_color_hex(theme.button), LV_STATE_PRESSED);
   lv_obj_set_size(row.card, 416, 96);
   lv_obj_set_y(row.card, index * 108);
   if (!bindButtonClick(row.card, onEdit, &row)) {
     return false;
   }
-  row.digits = createLabel(row.card, "", &clock_digits_36, tTextColor);
-  row.repeat = createLabel(row.card, "", &ui_zh_20, tAccentColor);
+  row.digits = createLabel(row.card, "", &clock_digits_36, theme.text);
+  row.repeat = createLabel(row.card, "", &ui_zh_20, theme.accent_soft);
   row.toggle = lv_switch_create(row.card);
   if (!row.digits || !row.repeat || !row.toggle) {
     return false;
@@ -86,8 +87,8 @@ bool createRow(Row &row, unsigned index) {
   lv_obj_align(toggle, LV_ALIGN_RIGHT_MID, -24, 0);
   lv_obj_set_ext_click_area(toggle, 8);
   lv_obj_remove_flag(toggle, LV_OBJ_FLAG_EVENT_BUBBLE);
-  lv_obj_set_style_bg_color(toggle, lv_color_hex(0xDCCED0), 0);
-  lv_obj_set_style_bg_color(toggle, lv_color_hex(0xBD7187), uint32_t(LV_PART_INDICATOR) | LV_STATE_CHECKED);
+  lv_obj_set_style_bg_color(toggle, lv_color_hex(theme.track), 0);
+  lv_obj_set_style_bg_color(toggle, lv_color_hex(theme.switch_on), uint32_t(LV_PART_INDICATOR) | LV_STATE_CHECKED);
   lv_obj_set_style_bg_color(toggle, lv_color_white(), LV_PART_KNOB);
   lv_obj_set_style_pad_all(toggle, -4, LV_PART_KNOB);
   return lv_obj_add_event_cb(toggle, onToggle, LV_EVENT_VALUE_CHANGED, &row);
@@ -127,9 +128,10 @@ lv_obj_t *AlarmPage::create() {
   if (!view.screen) {
     return nullptr;
   }
+  const auto &theme = currentTheme();
   view.add = createAction(view.screen, "添加", 90, 48, onAdd);
-  view.hint = createLabel(view.screen, "", &ui_zh_20, tAccentColor);
-  view.empty = createLabel(view.screen, "还没有闹钟", &ui_zh_20, tTextColor);
+  view.hint = createLabel(view.screen, "", &ui_zh_20, theme.accent_soft);
+  view.empty = createLabel(view.screen, "还没有闹钟", &ui_zh_20, theme.text);
   view.list = lv_obj_create(view.screen);
   view.timer = lv_timer_create(onRefresh, 1000, nullptr);
   if (!view.add || !view.hint || !view.empty || !view.list || !view.timer) {
@@ -142,7 +144,7 @@ lv_obj_t *AlarmPage::create() {
   lv_obj_align(view.empty, LV_ALIGN_CENTER, 0, 20);
 
   // 2. 仅列表允许纵向滚动，五个槽位固定，刷新不重建按钮
-  styleSurface(view.list, tBackgroundColor, 0);
+  styleSurface(view.list, theme.bg, 0);
   lv_obj_set_pos(view.list, 32, 132);
   lv_obj_set_size(view.list, 424, 312);
   lv_obj_add_flag(view.list, LV_OBJ_FLAG_SCROLLABLE);
@@ -153,7 +155,7 @@ lv_obj_t *AlarmPage::create() {
       lv_obj_delete(view.screen);
       return nullptr;
     }
-    lv_obj_set_style_text_color(view.rows[i].digits, lv_color_hex(0x927C83), LV_STATE_DISABLED);
+    lv_obj_set_style_text_color(view.rows[i].digits, lv_color_hex(theme.text_muted), LV_STATE_DISABLED);
   }
   return view.screen;
 }

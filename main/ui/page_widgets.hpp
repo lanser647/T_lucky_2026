@@ -1,15 +1,9 @@
 #pragma once
 
 #include "lvgl.h"
+#include "ui/theme.hpp"
 
 namespace t_lucky {
-
-constexpr uint32_t tBackgroundColor = 0xF8EFED;
-constexpr uint32_t tClockCardColor = 0xFFFBFA;
-constexpr uint32_t tButtonColor = 0xECD8D8;
-constexpr uint32_t tButtonPressedColor = 0xDFC0C5;
-constexpr uint32_t tAccentColor = 0x98636F;
-constexpr uint32_t tTextColor = 0x48363C;
 
 // 创建带返回键的二级屏，成功后由调用方加载，删除回调负责清理页内资源。
 lv_obj_t *createAppScreen(const char *title, lv_event_cb_t on_delete);

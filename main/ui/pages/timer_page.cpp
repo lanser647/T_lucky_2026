@@ -132,11 +132,12 @@ void onReset(lv_event_t *) {
 
 bool createTabs() {
   // 1. 连续底色和独立滑块
+  const auto &theme = currentTheme();
   auto *bar = lv_obj_create(view.screen);
   if (!bar) {
     return false;
   }
-  styleSurface(bar, tButtonColor, 26);
+  styleSurface(bar, theme.button, 26);
   lv_obj_set_size(bar, 344, 52);
   lv_obj_set_pos(bar, 68, 88);
 
@@ -144,7 +145,7 @@ bool createTabs() {
   if (!view.highlight) {
     return false;
   }
-  styleSurface(view.highlight, tClockCardColor, 22);
+  styleSurface(view.highlight, theme.card, 22);
   lv_obj_set_size(view.highlight, 168, 44);
   lv_obj_set_pos(view.highlight, down ? 172 : 4, 4);
 
@@ -163,18 +164,19 @@ bool createTabs() {
 
 bool createDisplays(uint32_t seconds) {
   // 1. 正计时采用两段数字，百分秒对齐主数字底部
+  const auto &theme = currentTheme();
   view.watch = lv_obj_create(view.screen);
   view.picker = lv_obj_create(view.screen);
   view.arc = lv_arc_create(view.screen);
   if (!view.watch || !view.picker || !view.arc) {
     return false;
   }
-  styleSurface(view.watch, tClockCardColor, 32);
+  styleSurface(view.watch, theme.card, 32);
   lv_obj_set_size(view.watch, 416, 158);
   lv_obj_set_pos(view.watch, 32, 184);
   lv_obj_remove_flag(view.watch, LV_OBJ_FLAG_CLICKABLE);
-  view.digits = createLabel(view.watch, "", &clock_digits_48, tTextColor);
-  view.fraction = createLabel(view.watch, "", &lv_font_montserrat_28, tAccentColor);
+  view.digits = createLabel(view.watch, "", &clock_digits_48, theme.text);
+  view.fraction = createLabel(view.watch, "", &lv_font_montserrat_28, theme.accent_soft);
   if (!view.digits || !view.fraction) {
     return false;
   }
@@ -182,14 +184,14 @@ bool createDisplays(uint32_t seconds) {
   lv_obj_align(view.fraction, LV_ALIGN_LEFT_MID, 290, 6);
 
   // 2. 纵滑滚轮调时，横滑在 onChanged 中保留原选项
-  styleSurface(view.picker, tBackgroundColor, 0);
+  styleSurface(view.picker, theme.bg, 0);
   lv_obj_set_size(view.picker, 400, 208);
   lv_obj_set_pos(view.picker, 40, 158);
   lv_obj_remove_flag(view.picker, LV_OBJ_FLAG_CLICKABLE);
   constexpr const char *tUnits[] = {"小时", "分钟", "秒钟"};
   const unsigned values[] = {seconds / 3600, seconds / 60 % 60, seconds % 60};
   for (int i = 0; i < 3; ++i) {
-    auto *unit = createLabel(view.picker, tUnits[i], &ui_zh_20, tAccentColor);
+    auto *unit = createLabel(view.picker, tUnits[i], &ui_zh_20, theme.accent_soft);
     auto *roller = view.rollers[i] = createTimeRoller(view.picker, !i, values[i], onChanged);
     if (!unit || !roller || !bindSwipe(roller)) {
       return false;
@@ -209,11 +211,11 @@ bool createDisplays(uint32_t seconds) {
   lv_arc_set_range(arc, 0, 1000);
   lv_obj_set_style_arc_width(arc, 12, LV_PART_MAIN);
   lv_obj_set_style_arc_width(arc, 12, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_color(arc, lv_color_hex(tButtonColor), LV_PART_MAIN);
-  lv_obj_set_style_arc_color(arc, lv_color_hex(0xC58E9B), LV_PART_INDICATOR);
+  lv_obj_set_style_arc_color(arc, lv_color_hex(theme.track), LV_PART_MAIN);
+  lv_obj_set_style_arc_color(arc, lv_color_hex(theme.progress), LV_PART_INDICATOR);
   lv_obj_set_style_arc_rounded(arc, true, LV_PART_INDICATOR);
   lv_obj_set_style_bg_opa(arc, LV_OPA_TRANSP, LV_PART_KNOB);
-  view.remaining = createLabel(arc, "", &clock_digits_36, tTextColor);
+  view.remaining = createLabel(arc, "", &clock_digits_36, theme.text);
   if (!view.remaining) {
     return false;
   }
@@ -265,7 +267,7 @@ lv_obj_t *TimerPage::create(uint32_t seconds) {
   // 2. 底部操作与番茄钟对齐
   lv_obj_set_pos(view.reset, 24, 390);
   lv_obj_set_pos(view.action, 188, 390);
-  lv_obj_set_style_bg_color(view.action, lv_color_hex(0xDCA8B5), 0);
+  lv_obj_set_style_bg_color(view.action, lv_color_hex(currentTheme().primary), 0);
   lv_obj_set_style_opa(view.reset, LV_OPA_40, LV_STATE_DISABLED);
   lv_obj_set_style_opa(view.action, LV_OPA_40, LV_STATE_DISABLED);
   return view.screen;
@@ -312,9 +314,10 @@ void TimerPage::refresh(const Stopwatch &watch, const CountdownTimer &timer, uin
   lv_obj_set_state(view.reset, LV_STATE_DISABLED, idle || (!down && running));
   lv_obj_set_state(view.action, LV_STATE_DISABLED, down && !timer.durationSeconds());
   setLabelText(lv_obj_get_child(view.action, 0), running ? "暂停" : idle ? "开始" : "继续");
+  const auto &theme = currentTheme();
   for (int i = 0; i < 2; ++i) {
     lv_obj_set_style_text_color(lv_obj_get_child(view.tabs[i], 0),
-                                lv_color_hex(i == down ? tTextColor : 0x825B67), 0);
+                                lv_color_hex(i == down ? theme.text : theme.accent_soft), 0);
   }
   if (running) {
     lv_timer_resume(view.refresh);

@@ -20,7 +20,7 @@ BatteryStatus battery;
 uint64_t battery_ms = 0;
 ImuSample sample{};
 uint64_t sample_ms = 0;
-std::atomic<bool> want_imu{false};
+std::atomic<uint8_t> imu_clients{0};
 
 std::atomic<PowerStage> stage{PowerStage::Idle};
 bool restarting = false;
@@ -58,10 +58,10 @@ void pollImu(uint64_t now_ms) {
   static bool enabled = false;
   static bool fault = false;
   static uint64_t next_ms = 0;
-  const bool requested = want_imu.load();
+  const bool requested = imu_clients.load() != 0;
   if (now_ms < next_ms && (requested || !enabled || fault)) return;
 
-  // 1. 离页后停止测量，失败限频重试
+  // 1. 无需求后停止测量，失败限频重试
   if (!requested && !enabled) return;
   bool ok = true;
   if (enabled != requested) {
@@ -78,7 +78,7 @@ void pollImu(uint64_t now_ms) {
     ok = readImu(fresh);
     std::lock_guard lock(snapshot_mutex);
     sample = fresh;
-    sample_ms = ok && want_imu ? now_ms : 0;
+    sample_ms = ok && imu_clients.load() ? now_ms : 0;
   }
   if (!ok && !fault) TL_LOGW("IMU init, read or standby failed");
   if (ok && fault) TL_LOGI("IMU recovered");
@@ -134,8 +134,10 @@ BatteryStatus batterySnapshot() {
   return battery;
 }
 
-void requestImu(bool visible) {
-  if (want_imu.exchange(visible) && !visible) {
+void requestImu(bool visible, ImuClient client) {
+  const auto mask = static_cast<uint8_t>(client);
+  const uint8_t prev = visible ? imu_clients.fetch_or(mask) : imu_clients.fetch_and(static_cast<uint8_t>(~mask));
+  if (prev && !imu_clients.load()) {
     std::lock_guard lock(snapshot_mutex);
     sample_ms = 0;
   }

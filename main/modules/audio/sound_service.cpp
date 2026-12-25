@@ -83,7 +83,7 @@ bool SoundService::play(SoundEffect effect) {
     wakePlayer();
     return true;
   }
-  if (ringing_ || countdown_ || focus_) {
+  if (ringing_ || countdown_ || focus_ || preview_) {
     return false;
   }
 
@@ -110,13 +110,15 @@ void SoundService::wakePlayer() {
   xQueueOverwrite(queue_, &wake);
 }
 
-bool SoundService::startAlarm() {
+bool SoundService::startAlarm(AlarmTone tone) {
   if (!ready_) {
     return false;
   }
-  if (!ringing_.exchange(true)) {
-    wakePlayer();
-  }
+  preview_ = false;
+  ring_tone_ = static_cast<uint8_t>(tone);
+  ++ring_gen_;
+  ringing_ = true;
+  wakePlayer();
   return true;
 }
 
@@ -130,9 +132,33 @@ bool SoundService::playCountdown() {
   if (!ready_) {
     return false;
   }
+  ++countdown_gen_;
   countdown_ = true;
   wakePlayer();
   return true;
+}
+
+void SoundService::stopCountdown() {
+  if (countdown_.exchange(false)) {
+    wakePlayer();
+  }
+}
+
+bool SoundService::previewTone(AlarmTone tone) {
+  if (!ready_ || ringing_) {
+    return false;
+  }
+  preview_tone_ = static_cast<uint8_t>(tone);
+  ++preview_gen_;
+  preview_ = true;
+  wakePlayer();
+  return true;
+}
+
+void SoundService::stopPreview() {
+  if (preview_.exchange(false)) {
+    wakePlayer();
+  }
 }
 
 void SoundService::setVolume(uint8_t volume) {
@@ -166,11 +192,9 @@ bool SoundService::applyVolume() {
 
 void SoundService::run() {
   SoundRequest request{};
-  TickType_t last_ring = 0;
-  bool repeated = false;
-  constexpr TickType_t tPeriod = pdMS_TO_TICKS(1500);
+  constexpr TickType_t tShortLoopGap = pdMS_TO_TICKS(600);
   while (true) {
-    // 1. 闹钟只保留开关，间隔内阻塞等待停止或超时，不积压声音
+    // 1. 优先响应音量与关机静音
     bool ok = applyVolume();
     if (ok && pause_) {
       if (applied_) continue;
@@ -182,31 +206,49 @@ void SoundService::run() {
     if (!ok) {
       TL_LOGE("Volume change failed");
     } else if (ringing_) {
-      const auto elapsed = xTaskGetTickCount() - last_ring;
-      if (repeated && elapsed < tPeriod) {
-        xQueueReceive(queue_, &request, tPeriod - elapsed);
+      // 2. 正式闹钟优先级最高，零音量时阻塞等待避免空转
+      if (!applied_) {
+        xQueueReceive(queue_, &request, portMAX_DELAY);
         continue;
       }
-      repeated = true;
-      last_ring = xTaskGetTickCount();
-      ok = playEffect(SoundEffect::Complete, true);
-    } else {
-      // 2. 两种到期提示各消费一次。无提醒时再取短音，取到唤醒标记就重查状态
-      repeated = false;
-      if (countdown_.exchange(false)) {
-        ok = playEffect(SoundEffect::Complete, false, true);
-      } else if (focus_.exchange(false)) {
-        ok = playEffect(SoundEffect::Complete);
-      } else {
-        if (xQueueReceive(queue_, &request, portMAX_DELAY) != pdTRUE || request.wake_only ||
-            !enabled_ || xTaskGetTickCount() - request.submitted > tMaxDelay) {
-          continue;
-        }
-        ok = playEffect(request.effect);
+      const auto gen = ring_gen_.load();
+      const auto tone = static_cast<AlarmTone>(ring_tone_.load());
+      bool completed = false;
+      ok = playPcm(tone, PcmRole::Alarm, gen, completed);
+      if (ok && completed && ringing_ && ring_gen_.load() == gen &&
+          ringtoneFrames(tone) < tEffectSampleRateHz * 3 / 2) {
+        xQueueReceive(queue_, &request, tShortLoopGap);
       }
+    } else if (countdown_) {
+      // 3. 倒计时到期播一遍轻柔版 PCM，提前关闭时立刻中断
+      const auto gen = countdown_gen_.load();
+      bool completed = false;
+      ok = playPcm(AlarmTone::Gentle, PcmRole::Countdown, gen, completed);
+      if (ok && completed && countdown_gen_.load() == gen) {
+        countdown_ = false;
+      }
+    } else if (focus_.exchange(false)) {
+      // 4. 番茄钟完成沿用原有合成音
+      ok = playEffect(SoundEffect::Complete);
+    } else if (preview_) {
+      // 5. 编辑页试听单次播放，被闹钟抢占或播完后自动结束
+      const auto gen = preview_gen_.load();
+      const auto tone = static_cast<AlarmTone>(preview_tone_.load());
+      bool completed = false;
+      ok = playPcm(tone, PcmRole::Preview, gen, completed);
+      if (ok && (completed || ringing_) && preview_gen_.load() == gen) {
+        preview_ = false;
+      }
+    } else {
+      // 6. 无提醒与试听时消费短交互音
+      if (xQueueReceive(queue_, &request, portMAX_DELAY) != pdTRUE || request.wake_only ||
+          !enabled_ || xTaskGetTickCount() - request.submitted > tMaxDelay) {
+        continue;
+      }
+      ok = playEffect(request.effect);
     }
 
-    // 3. 写失败后停止接收，保留队列以免在途生产者访问悬空句柄
+    // 7. 写失败后停止接收，保留队列以免在途生产者访问悬空句柄
     if (!ok) {
       ready_ = false;
       TL_LOGE("Output failed, stopping audio_play");
@@ -217,20 +259,16 @@ void SoundService::run() {
   }
 }
 
-bool SoundService::playEffect(SoundEffect effect, bool ringing, bool countdown) {
+bool SoundService::playEffect(SoundEffect effect) {
   size_t first_frame = 0;
   while (true) {
-    // 1. 每块最多 16 ms。闹钟可抢占所有声音，停止后不再提交下一块。
+    // 1. 每块最多 16 ms。闹钟、倒计时或试听可抢占短音，完成音被抢占后保留重试
     if (pause_) return true;
     if (!applyVolume()) return false;
     if (!applied_) return true;
-    if (ringing != ringing_ || (!ringing && !countdown && countdown_)) {
-      if (!ringing && effect == SoundEffect::Complete) {
-        if (countdown) {
-          countdown_ = true;
-        } else {
-          focus_ = true;
-        }
+    if (ringing_ || countdown_ || (effect != SoundEffect::Complete && preview_)) {
+      if (effect == SoundEffect::Complete) {
+        focus_ = true;
       }
       return true;
     }
@@ -242,6 +280,38 @@ bool SoundService::playEffect(SoundEffect effect, bool ringing, bool countdown) 
     }
 
     // 3. write 接收采样点数，帧数只在此乘以声道数
+    if (!AudioOutput::instance().write(pcm_, frames * 2)) {
+      return false;
+    }
+    first_frame += frames;
+  }
+}
+
+bool SoundService::playPcm(AlarmTone tone, PcmRole role, uint32_t gen, bool &completed) {
+  completed = false;
+  size_t first_frame = 0;
+  while (true) {
+    // 1. 每个 16 ms 分块边界检查关机、音量、停止和抢占条件
+    if (pause_) return true;
+    if (!applyVolume()) return false;
+    if (!applied_) {
+      completed = role != PcmRole::Alarm;
+      return true;
+    }
+    if (role == PcmRole::Alarm) {
+      if (!ringing_ || ring_gen_.load() != gen) return true;
+    } else if (role == PcmRole::Countdown) {
+      if (ringing_ || !countdown_ || countdown_gen_.load() != gen) return true;
+    } else {
+      if (ringing_ || countdown_ || focus_ || !preview_ || preview_gen_.load() != gen) return true;
+    }
+
+    // 2. 直接从 Flash 分块读 256 帧并扩为双声道输出
+    const size_t frames = readRingtoneChunk(tone, first_frame, pcm_, std::size(pcm_) / 2);
+    if (!frames) {
+      completed = true;
+      return true;
+    }
     if (!AudioOutput::instance().write(pcm_, frames * 2)) {
       return false;
     }

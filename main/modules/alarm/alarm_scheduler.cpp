@@ -53,6 +53,7 @@ bool AlarmScheduler::valid(const AlarmList &list) {
   for (unsigned i = 0; i < list.count; ++i) {
     const auto &alarm = list.items[i];
     if (alarm.hour >= 24 || alarm.minute >= 60 || alarm.weekdays > 127 || alarm.enabled > 1 ||
+        static_cast<uint8_t>(alarm.tone) > static_cast<uint8_t>(AlarmTone::Gentle) ||
         (alarm.weekdays && alarm.once_at) || (!alarm.weekdays && !matches(alarm, alarm.once_at)) ||
         (alarm.last_fired && !matches(alarm, alarm.last_fired)) ||
         (!alarm.weekdays && alarm.enabled && alarm.last_fired)) {
@@ -112,16 +113,23 @@ uint32_t AlarmScheduler::earliest(const AlarmList &list, uint32_t now) {
   return target;
 }
 
-bool AlarmScheduler::fire(AlarmList &list, uint32_t target) {
-  // 同刻命中全部结算，调用方只发布一个响铃事件。
+bool AlarmScheduler::fire(AlarmList &list, uint32_t target, AlarmTone *tone) {
+  // 同刻命中全部结算，调用方只发布一个响铃事件；命中包含激昂时按激昂响铃。
   bool fired = false;
+  AlarmTone chosen = AlarmTone::Gentle;
   for (unsigned i = 0; i < list.count; ++i) {
     auto &alarm = list.items[i];
     if (alarm.enabled && target > alarm.last_fired && matches(alarm, target)) {
       alarm.last_fired = target;
       alarm.enabled = alarm.weekdays != 0;
+      if (alarm.tone == AlarmTone::Energetic) {
+        chosen = AlarmTone::Energetic;
+      }
       fired = true;
     }
+  }
+  if (fired && tone) {
+    *tone = chosen;
   }
   return fired;
 }

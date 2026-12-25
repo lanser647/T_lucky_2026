@@ -18,5 +18,8 @@ esp_err_t setDisplayPower(bool on);
 /** Reserve a contiguous DMA buffer for local animation updates. Pass nullptr to release it. */
 void setDisplayAnimationRegion(const lv_area_t *area);
 
+// 切换逻辑显示与触摸方向（0/1/2/3 对应 0°/90°/180°/270°），内部排空在途 DMA。
+bool setDisplayRotation(uint8_t rotation);
+uint8_t displayRotation();
 
 }

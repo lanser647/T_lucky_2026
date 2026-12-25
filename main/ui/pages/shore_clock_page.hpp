@@ -6,7 +6,9 @@ namespace t_lucky {
 class ShoreClockPage {
 public:
   static void open();
+  static void close();
   static bool isActive();
+  static bool isTransitioning();
   static void pause(const char *reason);
   static void resume();
   static void syncTime();
