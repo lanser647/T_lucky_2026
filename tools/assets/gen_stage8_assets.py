@@ -28,6 +28,19 @@ def rgb_to_rgb565_le(img: Image.Image) -> bytes:
     return bytes(buf)
 
 
+def rgb_to_rgb565a8_rounded(img: Image.Image, radius: int = 28) -> bytes:
+    """Pack 100x100 RGB565 plane + 4x supersampled anti-aliased rounded-rect A8 alpha plane."""
+    rgb_bytes = rgb_to_rgb565_le(img)
+    scale = 4
+    w, h = img.size
+    mask_hi = Image.new("L", (w * scale, h * scale), 0)
+    ImageDraw.Draw(mask_hi).rounded_rectangle(
+        (0, 0, w * scale - 1, h * scale - 1), radius=radius * scale, fill=255
+    )
+    mask = mask_hi.resize((w, h), Image.Resampling.LANCZOS)
+    return rgb_bytes + mask.tobytes()
+
+
 def format_c_array(name: str, data: bytes) -> str:
     lines = [f"static const LV_ATTRIBUTE_MEM_ALIGN uint8_t {name}_map[] = {{"]
     for i in range(0, len(data), 16):
@@ -236,16 +249,16 @@ def generate_icons() -> None:
     ]
     total_bytes = 0
     for name, fn in specs:
-        raw = rgb_to_rgb565_le(fn())
+        raw = rgb_to_rgb565a8_rounded(fn(), radius=28)
         total_bytes += len(raw)
         h_lines.append(f"extern const lv_image_dsc_t {name};")
         c_parts.append(format_c_array(name, raw))
         c_parts.append("")
-        c_parts.append(format_dsc(name, 100, 100, 100 * 2, "LV_COLOR_FORMAT_RGB565"))
+        c_parts.append(format_dsc(name, 100, 100, 100 * 2, "LV_COLOR_FORMAT_RGB565A8"))
     h_lines += ["", "#ifdef __cplusplus", "}", "#endif", ""]
     (OUT_DIR / "app_icons.h").write_text("\n".join(h_lines), encoding="utf-8")
     (OUT_DIR / "app_icons.c").write_text("\n".join(c_parts), encoding="utf-8")
-    print(f"app_icons.c: {len(specs)} icons 100x100 RGB565 ({total_bytes} B total)")
+    print(f"app_icons.c: {len(specs)} icons 100x100 RGB565A8 ({total_bytes} B total)")
 
 
 def render_pixel_bay_a8(text: str) -> tuple[int, int, int, bytes]:

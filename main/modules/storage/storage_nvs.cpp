@@ -79,9 +79,9 @@ bool readSettings(nvs_handle_t handle, Settings &settings) {
   settings.shore_panorama = !read("shore_view", nvs_get_u8(handle, "shore_view", &panorama)) || panorama != 0;
   uint8_t blessing = 1;
   settings.boot_blessing = !read("blessing", nvs_get_u8(handle, "blessing", &blessing)) || blessing != 0;
-  if (!read("ui_theme", nvs_get_u8(handle, "ui_theme", &settings.ui_theme))) settings.ui_theme = 1;
-  uint8_t rot_lock = 1;
-  settings.rotation_locked = !read("rot_lock", nvs_get_u8(handle, "rot_lock", &rot_lock)) || rot_lock != 0;
+  if (!read("ui_theme", nvs_get_u8(handle, "ui_theme", &settings.ui_theme))) settings.ui_theme = 0;
+  uint8_t rot_lock = 0;
+  settings.rotation_locked = read("rot_lock", nvs_get_u8(handle, "rot_lock", &rot_lock)) && rot_lock != 0;
   if (!read("rot_dir", nvs_get_u8(handle, "rot_dir", &settings.screen_rotation))) settings.screen_rotation = 0;
   settings = validated(settings);
   return true;

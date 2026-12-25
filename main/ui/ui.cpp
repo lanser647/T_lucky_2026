@@ -59,7 +59,6 @@ struct DesktopView {
   lv_obj_t *tiles[2];
   lv_obj_t *nav_bar;
   lv_obj_t *nav_pills[2];
-  lv_obj_t *icon_boxes[6];
   lv_obj_t *icon_labels[6];
 };
 
@@ -173,22 +172,14 @@ bool createFeatureTile(lv_obj_t *tile) {
     lv_obj_set_grid_cell(cell, LV_GRID_ALIGN_STRETCH, index % 3, 1,
                          LV_GRID_ALIGN_STRETCH, index / 3, 1);
 
-    auto *icon_box = desktop.icon_boxes[index] = lv_obj_create(cell);
-    if (!icon_box) return false;
-    styleSurface(icon_box, 0, 28);
-    lv_obj_set_size(icon_box, 100, 100);
-    lv_obj_align(icon_box, LV_ALIGN_TOP_MID, 0, 10);
-    lv_obj_set_style_clip_corner(icon_box, true, 0);
-    lv_obj_remove_flag(icon_box, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_transform_pivot_x(icon_box, 50, 0);
-    lv_obj_set_style_transform_pivot_y(icon_box, 50, 0);
-    lv_obj_set_style_transform_scale(icon_box, 242, LV_STATE_PRESSED);
-
-    auto *img = lv_image_create(icon_box);
+    auto *img = lv_image_create(cell);
     if (!img) return false;
     lv_image_set_src(img, item.icon);
-    lv_obj_center(img);
+    lv_obj_align(img, LV_ALIGN_TOP_MID, 0, 10);
     lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_transform_pivot_x(img, 50, 0);
+    lv_obj_set_style_transform_pivot_y(img, 50, 0);
+    lv_obj_set_style_transform_scale(img, 242, LV_STATE_PRESSED);
 
     auto *label = desktop.icon_labels[index] = createLabel(cell, item.label, &ui_zh_20, currentTheme().text);
     if (!label) return false;
@@ -354,9 +345,6 @@ void refreshDesktopTheme() {
   lv_obj_set_style_bg_opa(desktop.tiles[1], huang ? 145 : LV_OPA_TRANSP, 0);
   for (int i = 0; i < 6; ++i) {
     lv_obj_set_style_text_color(desktop.icon_labels[i], lv_color_hex(theme.text), 0);
-    lv_obj_set_style_border_width(desktop.icon_boxes[i], huang ? 2 : 0, 0);
-    lv_obj_set_style_border_color(desktop.icon_boxes[i], lv_color_hex(theme.card_border), 0);
-    lv_obj_set_style_border_opa(desktop.icon_boxes[i], huang ? 210 : LV_OPA_TRANSP, 0);
   }
   for (auto *pill : desktop.nav_pills) {
     lv_obj_set_style_bg_color(pill, lv_color_hex(theme.nav_indicator), 0);

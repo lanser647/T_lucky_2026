@@ -4,16 +4,15 @@
 #include <cmath>
 
 #include "apps/game_2048/game_2048_app.hpp"
-#include "esp_heap_caps.h"
 #include "modules/button/button_service.hpp"
 #include "modules/display/display.hpp"
 #include "modules/display/screen_manager.hpp"
 #include "modules/log/log.hpp"
 #include "modules/power/power_manager.hpp"
 #include "platform/display/display_service.hpp"
-#include "src/misc/cache/instance/lv_image_cache.h"
 #include "ui/assets/fonts/ui_fonts.h"
 #include "ui/page_widgets.hpp"
+#include "ui/pages/blessing_page.hpp"
 #include "ui/pages/boot_page.hpp"
 #include "ui/pages/pomodoro_page.hpp"
 #include "ui/pages/shore_clock_page.hpp"
@@ -26,18 +25,13 @@ namespace t_lucky {
 namespace {
 constexpr const char *tTag = "TL:Controls";
 constexpr uint32_t tRotateDebounceMs = 700;
-constexpr int32_t tRotateSnapMs = 280;
-constexpr int32_t tRotateFadeMs = 180;
+constexpr int32_t tRotateMidMs = 65;
+constexpr int32_t tRotateTotalMs = 150;
 
 struct RotateAnim {
   lv_obj_t *curtain;
-  lv_obj_t *snapshot;
-  lv_draw_buf_t buf;
-  uint8_t *pixels;
   uint8_t target;
-  int32_t angle;
   bool switched;
-  bool has_snapshot;
 };
 
 lv_obj_t *cover = nullptr;
@@ -48,60 +42,36 @@ RotateAnim rotate_anim{};
 uint8_t rot_candidate = 0;
 uint32_t rot_candidate_ms = 0;
 
-void releaseRotateSnapshot() {
-  if (rotate_anim.snapshot) {
-    lv_image_set_src(rotate_anim.snapshot, nullptr);
-  }
-  if (rotate_anim.buf.data) {
-    lv_image_cache_drop(&rotate_anim.buf);
-    rotate_anim.buf = {};
-  }
-  if (rotate_anim.pixels) {
-    heap_caps_free(rotate_anim.pixels);
-    rotate_anim.pixels = nullptr;
-  }
-}
-
 void onRotateDeleted(lv_event_t *) {
   lv_anim_delete(&rotate_anim, nullptr);
-  releaseRotateSnapshot();
   rotate_anim = {};
 }
 
 void onRotateStep(void *, int32_t ms) {
-  if (!rotate_anim.curtain) return;
-  const int32_t mid = rotate_anim.has_snapshot ? 130 : 80;
-  const int32_t total = rotate_anim.has_snapshot ? tRotateSnapMs : tRotateFadeMs;
+  auto *curtain = rotate_anim.curtain;
+  if (!curtain) return;
 
-  if (ms < mid) {
-    const int32_t p = (255 * ms) / mid;
-    lv_obj_set_style_bg_opa(rotate_anim.curtain, static_cast<lv_opa_t>(p), 0);
-    if (rotate_anim.snapshot) {
-      lv_image_set_rotation(rotate_anim.snapshot, (rotate_anim.angle * p) / 255);
-      lv_image_set_scale(rotate_anim.snapshot, 256 - (38 * p) / 255);
-      lv_obj_set_style_image_opa(rotate_anim.snapshot, static_cast<lv_opa_t>(255 - p), 0);
-    }
+  if (ms < tRotateMidMs) {
+    const int32_t opa = (255 * ms) / tRotateMidMs;
+    lv_obj_set_style_bg_opa(curtain, static_cast<lv_opa_t>(std::clamp<int32_t>(opa, 0, 255)), 0);
     return;
   }
 
+  // 切向时不调用 lv_refr_now，避免重入 lv_anim_refr_now 提前销毁 curtain。
   if (!rotate_anim.switched) {
     rotate_anim.switched = true;
-    lv_obj_set_style_bg_opa(rotate_anim.curtain, LV_OPA_COVER, 0);
-    if (rotate_anim.snapshot) {
-      lv_obj_add_flag(rotate_anim.snapshot, LV_OBJ_FLAG_HIDDEN);
-      releaseRotateSnapshot();
-    }
+    lv_obj_set_style_bg_opa(curtain, LV_OPA_COVER, 0);
     if (setDisplayRotation(rotate_anim.target)) {
       auto &storage = StorageNvs::instance();
       auto settings = storage.settings();
       settings.screen_rotation = rotate_anim.target;
       storage.update(settings);
-      lv_refr_now(getDisplayHandles().display);
     }
+    return;
   }
 
-  const int32_t opa = (255 * (total - ms)) / (total - mid);
-  lv_obj_set_style_bg_opa(rotate_anim.curtain, static_cast<lv_opa_t>(std::clamp<int32_t>(opa, 0, 255)), 0);
+  const int32_t opa = (255 * (tRotateTotalMs - ms)) / (tRotateTotalMs - tRotateMidMs);
+  lv_obj_set_style_bg_opa(curtain, static_cast<lv_opa_t>(std::clamp<int32_t>(opa, 0, 255)), 0);
 }
 
 void onRotateDone(lv_anim_t *) {
@@ -113,16 +83,17 @@ void onRotateDone(lv_anim_t *) {
 void startRotateTransition(uint8_t target) {
   auto *display = getDisplayHandles().display;
   if (!display || rotate_anim.curtain) return;
-  const uint8_t current = displayRotation();
-  if (current == target) return;
+  if (displayRotation() == target) return;
 
-  // 1. 创建纯黑过渡层拦截触摸，避免旋转瞬间误触
+  // 1. 使用当前主题底色作为轻量淡切幕布，避免黑屏闪烁与软件旋转卡顿
   auto *curtain = lv_obj_create(lv_display_get_layer_top(display));
   if (!curtain) {
     setDisplayRotation(target);
     return;
   }
-  styleSurface(curtain, 0x000000, 0);
+  const uint32_t fade_bg =
+      (ShoreClockPage::isActive() || BlessingPage::isActive()) ? 0x000000 : currentTheme().bg;
+  styleSurface(curtain, fade_bg, 0);
   lv_obj_set_size(curtain, 480, 480);
   lv_obj_set_style_bg_opa(curtain, LV_OPA_TRANSP, 0);
   lv_obj_add_flag(curtain, LV_OBJ_FLAG_CLICKABLE);
@@ -133,46 +104,18 @@ void startRotateTransition(uint8_t target) {
     return;
   }
 
-  const uint8_t delta = (target + 4 - current) & 3;
   rotate_anim = {};
   rotate_anim.curtain = curtain;
   rotate_anim.target = target;
-  rotate_anim.angle = delta == 3 ? -300 : 300;
 
-  // 2. 尝试在 PSRAM 生成当前屏快照实现微旋淡切，内存紧张时自动降级纯淡切
-  constexpr auto tFmt = LV_COLOR_FORMAT_RGB565;
-  const auto stride = lv_draw_buf_width_to_stride(480, tFmt);
-  const size_t bytes = stride * 480;
-  auto *pixels = static_cast<uint8_t *>(heap_caps_aligned_alloc(
-      LV_DRAW_BUF_ALIGN, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  auto *active = lv_display_get_screen_active(display);
-  if (pixels && active &&
-      lv_draw_buf_init(&rotate_anim.buf, 480, 480, tFmt, stride, pixels, bytes) == LV_RESULT_OK &&
-      lv_snapshot_take_to_draw_buf(active, tFmt, &rotate_anim.buf) == LV_RESULT_OK) {
-    rotate_anim.pixels = pixels;
-    rotate_anim.snapshot = lv_image_create(curtain);
-    if (rotate_anim.snapshot) {
-      lv_image_set_src(rotate_anim.snapshot, &rotate_anim.buf);
-      lv_image_set_pivot(rotate_anim.snapshot, 240, 240);
-      lv_obj_center(rotate_anim.snapshot);
-      lv_obj_remove_flag(rotate_anim.snapshot, LV_OBJ_FLAG_CLICKABLE);
-      rotate_anim.has_snapshot = true;
-    } else {
-      releaseRotateSnapshot();
-    }
-  } else if (pixels) {
-    heap_caps_free(pixels);
-  }
-
-  // 3. 启动微旋淡切或降级淡切动画
-  const int32_t total = rotate_anim.has_snapshot ? tRotateSnapMs : tRotateFadeMs;
+  // 2. 启动 150ms 轻柔淡切动画
   lv_anim_t anim;
   lv_anim_init(&anim);
   lv_anim_set_var(&anim, &rotate_anim);
   lv_anim_set_exec_cb(&anim, onRotateStep);
   lv_anim_set_completed_cb(&anim, onRotateDone);
-  lv_anim_set_values(&anim, 0, total);
-  lv_anim_set_duration(&anim, total);
+  lv_anim_set_values(&anim, 0, tRotateTotalMs);
+  lv_anim_set_duration(&anim, tRotateTotalMs);
   lv_anim_set_path_cb(&anim, lv_anim_path_linear);
   lv_anim_start(&anim);
 }

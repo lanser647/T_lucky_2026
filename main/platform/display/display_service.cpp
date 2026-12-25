@@ -34,7 +34,7 @@ constexpr size_t kFrameBytes = BSP_LCD_H_RES * BSP_LCD_V_RES * kPixelBytes;
 constexpr size_t kDmaAlignment = 64;
 // CO5300 datasheet section 6.4.1 requires a write clock period of at least 20 ns.
 constexpr int kPanelClockHz = 40 * 1000 * 1000;
-lv_draw_buf_t psram_buffer{};
+lv_draw_buf_t psram_buffers[2]{};
 
 // 绘制回调和传输完成中断共用的面板、缓冲区和计数器。
 struct TransferState {
@@ -132,25 +132,30 @@ esp_err_t waitForQueuedPanelTransfers(esp_lcd_panel_io_handle_t io)
     return esp_lcd_panel_io_tx_param(io, -1, nullptr, 0);
 }
 
-bool installPsramBuffer(lv_display_t *display)
+int installPsramBuffers(lv_display_t *display)
 {
-    // 1. 在 PSRAM 中申请整帧像素空间
-    auto *memory = heap_caps_aligned_alloc(kDmaAlignment, kFrameBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!memory) {
-        return false;
+    // 1. 在 PSRAM 中申请双帧像素空间（内存不足时自动降级为单缓冲）
+    int count = 0;
+    for (int i = 0; i < 2; ++i) {
+        auto *memory = heap_caps_aligned_alloc(kDmaAlignment, kFrameBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!memory) {
+            break;
+        }
+        if (lv_draw_buf_init(&psram_buffers[i], BSP_LCD_H_RES, BSP_LCD_V_RES, LV_COLOR_FORMAT_RGB565,
+                             LV_STRIDE_AUTO, memory, kFrameBytes) != LV_RESULT_OK) {
+            heap_caps_free(memory);
+            psram_buffers[i] = {};
+            break;
+        }
+        ++count;
+    }
+    if (count == 0) {
+        return 0;
     }
 
-    // 2. 初始化 RGB565 绘图缓冲区，失败时释放内存
-    if (lv_draw_buf_init(&psram_buffer, BSP_LCD_H_RES, BSP_LCD_V_RES, LV_COLOR_FORMAT_RGB565,
-                         LV_STRIDE_AUTO, memory, kFrameBytes) != LV_RESULT_OK) {
-        heap_caps_free(memory);
-        psram_buffer = {};
-        return false;
-    }
-
-    // 3. 将 LVGL 绘图缓冲区切换到 PSRAM
-    lv_display_set_draw_buffers(display, &psram_buffer, nullptr);
-    return true;
+    // 2. 将 LVGL 绘图缓冲区切换到 PSRAM，双缓冲可与尾部 DMA 重叠渲染
+    lv_display_set_draw_buffers(display, &psram_buffers[0], count > 1 ? &psram_buffers[1] : nullptr);
+    return count;
 }
 
 // 每片像素传输完成时进入中断，仅最后一片触发刷新完成通知。
@@ -426,10 +431,10 @@ lv_display_t *startDisplay(lv_indev_t *&touch_input)
         return nullptr;
     }
 
-    // 5. 准备 DMA 中转区，尝试启用 PSRAM 整帧绘图
+    // 5. 准备 DMA 中转区，尝试启用 PSRAM 双缓冲整帧绘图
     transfer.staging[0] = buffer->data;
     transfer.staging[1] = heap_caps_aligned_alloc(kDmaAlignment, kDmaBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-    const bool use_psram = transfer.staging[1] && installPsramBuffer(display);
+    const int psram_count = transfer.staging[1] ? installPsramBuffers(display) : 0;
     // 第二块内存申请失败时，将原缓冲区拆分为绘图区和中转区。
     if (!transfer.staging[1]) {
         buffer->data_size = kFallbackDrawBytes;
@@ -455,9 +460,9 @@ lv_display_t *startDisplay(lv_indev_t *&touch_input)
     }
 
     // 8. 记录实际缓冲方案并返回显示句柄
-    if (use_psram) {
-        TL_LOGI("AMOLED ready at %d MHz QSPI with a %zu-byte PSRAM draw buffer and two SRAM staging buffers (%d lines)",
-                 kPanelClockHz / 1000000, kFrameBytes, kDrawLines);
+    if (psram_count > 0) {
+        TL_LOGI("AMOLED ready at %d MHz QSPI with %d x %zu-byte PSRAM draw buffers and two SRAM staging buffers (%d lines)",
+                 kPanelClockHz / 1000000, psram_count, kFrameBytes, kDrawLines);
     } else {
         TL_LOGW("PSRAM draw buffer unavailable; AMOLED ready with an internal draw buffer and staging");
     }
